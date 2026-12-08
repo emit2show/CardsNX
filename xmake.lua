@@ -6,6 +6,9 @@ add_repositories("switch-repo https://github.com/PoloNX/switch-repo.git")
 includes("toolchain/*.lua")
 add_rules("mode.debug", "mode.release")
 
+-- CardsNX Lite: no Discord, no YouTube Music, no companion app; HOME stays light while a game is open.
+add_defines("CARDSNX_LITE")
+
 local version = "1.2.0"
 local version_define = string.format('SWITCHU_VERSION="%s"', version)
 -- HomeNX: CI passes its run number; the Toggle's updater compares it with the

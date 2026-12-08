@@ -1,3 +1,20 @@
+# CardsNX Lite
+
+A fork of CardsNX with the same look that uses much less memory:
+
+- No Discord, no YouTube Music and its background module, no companion app. The HOME menu never takes more
+  than 192 MiB of memory (CardsNX can take up to 416 MiB).
+- **Game mode:** when HOME opens over a game or port, it turns off what isn't needed: the frosted glass,
+  the moving background, the music, the network and videos, and it keeps only 32 MiB for pictures.
+  It also draws a plain background instead of the game's art, loads only the covers on screen, draws at 720p
+  even when docked, skips the opening and launch animations and stops looking for new software.
+  All of it comes back when HOME opens with nothing running behind it.
+- No News, no Achievements and no screen reader (espeak-ng). The theme shop stays.
+
+The changes are behind `CARDSNX_LITE` (set in `xmake.lua`).
+
+---
+
 # CardsNX
 
 A new HOME menu for modded Switch consoles: your games as big box-art cards, with Discord, the Album, music,

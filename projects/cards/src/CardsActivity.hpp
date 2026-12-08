@@ -382,7 +382,11 @@ private:
     void musicControl(int col); // shuffle, previous, play / pause, next, repeat
     // Switube's background service in the music screen and Quick Settings.
     bool switubeOn() const;
-    bool homeMusic() const { return m_settings.music && !switubeOn() && !m_sp.playing; }
+    bool homeMusic() const { return m_settings.music && !switubeOn() && !m_sp.playing && !m_gameMode; }
+    // Lite: HOME opened over a game or port. Nothing that isn't needed: no music, no frosted
+    // glass, no moving background, no network, a small picture budget. Ends when HOME is
+    // reopened with nothing behind it.
+    bool m_gameMode = false;
     void switubeDo(Switube::Cmd c, int value = 0);
     float switubePos() const;
     void updateSwitube();

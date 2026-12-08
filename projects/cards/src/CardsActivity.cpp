@@ -725,10 +725,14 @@ bool CardsActivity::onCreate() {
     m_launcher.setStartupStatus(m_startSuspended, m_startRunning);
 #endif
 
+#if defined(CARDSNX_LITE) && defined(SWITCHU_MENU)
+    m_gameMode = m_startSuspended != 0 || m_startRunning;
+#endif
     // More room for pictures than HOME has, when this process has it.
     u64 total = 0;
     svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
-    nxui::GpuDevice::setImageBudget(std::clamp<u64>(total / 4, 64ull << 20, 160ull << 20));
+    nxui::GpuDevice::setImageBudget(m_gameMode ? (32ull << 20)
+                                               : std::clamp<u64>(total / 4, 64ull << 20, 160ull << 20));
 
     startStep("build " HOMENX_BUILD);
     startStep("firmware " + std::to_string(HOSVER_MAJOR(hosversionGet())) + "." + std::to_string(HOSVER_MINOR(hosversionGet()))
@@ -984,7 +988,7 @@ bool CardsActivity::onCreate() {
         return out;
     });
     m_retryIn = 1.2f; // the shelf is covered by degrees, starting right away
-    m_intro = m_settings.motion ? 0.f : 1.f; // the cards rise in (the game's picture lets go first: see onUpdate)
+    m_intro = m_settings.motion && !m_gameMode ? 0.f : 1.f; // the cards rise in (the game's picture lets go first: see onUpdate)
 #ifdef SWITCHU_MENU
     if (switchu::lock_screen::startLocked(m_atBoot, m_wakeStart, m_settings.lockScreen)) {
         lock();
@@ -1335,7 +1339,7 @@ void CardsActivity::worker(int index) {
     // (a picture fetched before it's up fails and is asked for again).
     if (index == 0) {
         const std::uint64_t t0 = armGetSystemTick();
-        m_netUp = !g_safeStart && startNetwork();
+        m_netUp = !g_safeStart && !m_gameMode && startNetwork(); // (Lite: no network over a game)
         m_netReady = true;
         startStep(m_netUp ? "network up" : "network not up");
         char line[64];
@@ -1649,6 +1653,7 @@ void CardsActivity::wantArt() {
         bool& asked = what == kBackground ? a.bgAsked : what == kIcon ? a.iconAsked : a.cardAsked;
         if (asked || m_time < a.retryAt) return;
         if (what == kBackground && page[(size_t)i].action == "get") return; // a download glyph isn't a background
+        if (m_gameMode && what == kBackground) return; // Lite: over a game, a plain background
         asked = true;
         jobs.push_back({page[(size_t)i], what, m_artGen});
     };
@@ -1660,7 +1665,7 @@ void CardsActivity::wantArt() {
     // retry timer below): reading and decoding the whole shelf at once made
     // the first seconds wait on the SD card, worst on the way back from a
     // game. Browsing (select / go to page) widens it at once.
-    const int near = std::min(6, m_artRadius);
+    const int near = std::min(m_gameMode ? 3 : 6, m_artRadius); // (Lite, over a game: the covers on screen)
     for (int d = 1; d <= near; ++d) {
         add(s + d, kCard);
         add(s - d, kCard);
@@ -1669,12 +1674,12 @@ void CardsActivity::wantArt() {
             add(s - 1, kBackground);
         }
     }
-    if (m_artRadius >= 12)
+    if (m_artRadius >= 12 && !m_gameMode)
         for (int d = 7; d <= 12; ++d) { // further ahead, both ways (scrolling fast)
             add(s + d, kCard);
             if (d <= 9) add(s - d, kCard);
         }
-    for (int d = 1; d <= std::min(2, m_artRadius); ++d) {
+    for (int d = 1; d <= std::min(m_gameMode ? 0 : 2, m_artRadius); ++d) {
         add(s + d, kIcon);
         add(s - d, kIcon);
     }
@@ -2924,6 +2929,10 @@ void CardsActivity::ensureHxFonts() {
 #endif
 
 void CardsActivity::openDiscord() {
+#ifdef CARDSNX_LITE
+    say("Discord is off in CardsNX Lite.");
+    return;
+#endif
 #ifdef SWITCHU_MENU
     ensureHxFonts();
     if (!m_discordPanel) {
@@ -3738,6 +3747,7 @@ void CardsActivity::playVideoFile(const std::string& path) {
         m_videoPausedMusic = true;
     }
 #endif
+    if (m_gameMode) { say("Close the game to play videos."); return; }
     m_video = std::make_unique<VideoPlayer>();
     if (!m_video->open(path)) {
         m_video.reset();
@@ -3823,7 +3833,7 @@ void CardsActivity::lock(bool shuffle) {
                 m_lockGameName = g.name;
                 auto& art = m_art[g.id];
                 if (m_settings.lockGameTitle) wantPanelIcon(g); // its title picture
-                if (m_settings.lockGameBanner && !art.bg && !art.bgAsked) {
+                if (m_settings.lockGameBanner && !m_gameMode && !art.bg && !art.bgAsked) {
                     art.bgAsked = true;
                     std::lock_guard<std::mutex> guard(m_mu);
                     m_jobs.push_back({g, kBackground, m_artGen});
@@ -5176,6 +5186,10 @@ constexpr float kTrophyTop = 212.f, kTrophyBottom = 612.f, kTrophyRowH = 72.f, k
 // The Achievements screen: your level and medals, then every achievement across your games and the
 // chosen game's own, each with its medal and how far along it is.
 void CardsActivity::openTrophies() {
+#ifdef CARDSNX_LITE
+    say("Achievements are off in CardsNX Lite.");
+    return;
+#endif
     namespace ach = switchu::achievements;
     const ach::Earned earned = ach::load();
     for (auto& tab : m_trophyTabs) tab.clear();
@@ -5496,6 +5510,11 @@ void CardsActivity::drawTrophyToast(nxui::Renderer& r) {
 
 // + > Achievements: the game's own, its milestones and how far along each is, then the ones across every game.
 void CardsActivity::openAchievements(const Game& g) {
+#ifdef CARDSNX_LITE
+    (void)g;
+    say("Achievements are off in CardsNX Lite.");
+    return;
+#endif
     namespace ach = switchu::achievements;
     const ach::Earned earned = ach::load();
     std::vector<MenuItem> items;
@@ -5536,6 +5555,10 @@ std::vector<CardsActivity::MenuItem> CardsActivity::overallAchievementRows() {
 
 // Achievements > Welcome back: a game started again after 6 months away (said back on HOME).
 void CardsActivity::welcomeBack(const Game& g) {
+#ifdef CARDSNX_LITE
+    (void)g;
+    return;
+#endif
     namespace ach = switchu::achievements;
     if (!ach::milestonesEnabled()) return;
     const long long now = static_cast<long long>(std::time(nullptr));
@@ -6334,9 +6357,13 @@ nxui::Rect dotsTile(const nxui::Rect& p, int i) {
 void CardsActivity::openDots() {
     m_dotsTiles.clear();
 #ifdef SWITCHU_MENU
+#ifndef CARDSNX_LITE
     m_dotsTiles.push_back({"News", "news", nxui::Color(0.95f, 0.25f, 0.25f, 1.f), [this]() { openNews(); }});
 #endif
+#endif
+#ifndef CARDSNX_LITE
     m_dotsTiles.push_back({"Discord", "discord", nxui::Color(0.35f, 0.40f, 0.95f, 1.f), [this]() { openDiscord(); }});
+#endif
     m_dotsTiles.push_back({"Users", "friends", nxui::Color(1.f, 0.6f, 0.2f, 1.f), [this]() { openUsers(); }});
     m_dotsTiles.push_back({"Pages", "copy", nxui::Color(0.36f, 0.68f, 1.f, 1.f), [this]() { openPagePicker(); }});
     m_dotsTiles.push_back({"Music", "music", nxui::Color(0.95f, 0.35f, 0.6f, 1.f), [this]() { openMusic(); }});
@@ -9474,6 +9501,10 @@ void CardsActivity::runUpdate() {
 
 #ifdef SWITCHU_MENU
 void CardsActivity::openNews() {
+#ifdef CARDSNX_LITE
+    say("News is off in CardsNX Lite.");
+    return;
+#endif
     if (m_newsOpen || m_newsJob.valid()) return; // open, or on its way
     if (!m_newsItems.empty() && m_time - m_newsLoadedAt < 120.f) { // read a moment ago
         m_newsOpen = true;
@@ -10653,7 +10684,7 @@ void CardsActivity::onUpdate(float dt) {
         m_listsStale = false;
         m_changesIn = 6.f;
         startListRefresh(true);
-    } else if (!m_listsStale && (m_changesIn -= dt) <= 0.f) {
+    } else if (!m_listsStale && !m_gameMode && (m_changesIn -= dt) <= 0.f) { // (Lite: not over a game)
         m_changesIn = 30.f;
         if (!m_changesJob.valid() && !m_listJob.valid() && !m_leaving && m_time - m_lastActivity > 3.f) {
             const bool nros = m_changesChecks == 5;
@@ -10908,6 +10939,7 @@ void CardsActivity::onUpdate(float dt) {
             const auto installed = static_cast<std::uint32_t>(gameIds.size());
             const bool every = m_statsEvery;
             const long long seenAt = m_settings.achSeenAt;
+#ifndef CARDSNX_LITE // Lite: no achievements
             m_achJob = std::async(std::launch::async, [played, names, every, seenAt, installed, media]() {
                 offScreenCore();
                 switchu::achievements::saveSkipped(media);
@@ -10915,6 +10947,9 @@ void CardsActivity::onUpdate(float dt) {
                 threadDone();
                 return got;
             });
+#else
+            (void)every; (void)seenAt; (void)installed; (void)played;
+#endif
         }
     }
     if (m_achJob.valid() && m_achJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -11059,7 +11094,9 @@ void CardsActivity::onUpdate(float dt) {
     // here and in the bell); the panel opens with L.
     if (!m_discordStarted && !m_leaving && (m_discordStartIn -= dt) <= 0.f) {
         m_discordStarted = true;
+#ifndef CARDSNX_LITE
         if (!g_safeStart && !m_discord.started() && m_discord.hasSavedAccount()) m_discord.activate();
+#endif
     }
     const std::uint64_t tDiscord = armGetSystemTick();
     m_discord.update();
@@ -11379,7 +11416,7 @@ void CardsActivity::draw(nxui::Renderer& r) {
     // made the first seconds GPU-bound (the menu's own slow-GPU fallback used
     // to catch it a moment later and stay plain for the whole session). Here
     // the fancy glass only comes back once HOME is running steady.
-    m_frosted = !g_safeStart && r.gpu().offscreenReady() && !m_gpuSlow && m_time > 1.5f;
+    m_frosted = !g_safeStart && !m_gameMode && r.gpu().offscreenReady() && !m_gpuSlow && m_time > 1.5f;
     static const bool firstDraw = (startStep("first frame being drawn"), true);
     (void)firstDraw;
     if (m_frosted) {
@@ -11553,7 +11590,7 @@ void CardsActivity::drawBackground(nxui::Renderer& r) {
     };
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
     // A slow drift (zoom and pan), so the art feels alive; launching, it leans in.
-    const bool motion = m_settings.motion && m_settings.bgMotion && !m_gpuSlow; // (a slow GPU: it stays still)
+    const bool motion = m_settings.motion && m_settings.bgMotion && !m_gpuSlow && !m_gameMode; // (a slow GPU: it stays still)
     const int style = launchStyle();
     const float lean = !m_leaving ? 0.f
                      : style == kDive ? 0.45f * easeIn(m_leaveT)
@@ -11995,7 +12032,7 @@ void CardsActivity::drawCardExtras(nxui::Renderer& r) {
 }
 
 int CardsActivity::launchStyle() const {
-    return m_settings.motion ? std::clamp(m_settings.launchStyle, 0, kLaunchStyles - 1) : kNoAnimation;
+    return m_settings.motion && !m_gameMode ? std::clamp(m_settings.launchStyle, 0, kLaunchStyles - 1) : kNoAnimation;
 }
 
 bool CardsActivity::launchDrawsCard() const {

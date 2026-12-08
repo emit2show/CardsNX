@@ -1893,8 +1893,10 @@ static bool handleMenuCommand() {
 
     switch (msg) {
     case smi::SystemMessage::StartMedia:
+#ifndef CARDSNX_LITE
         startMusicModule("asked");
         daemon::media::start();
+#endif
         break;
     case smi::SystemMessage::LaunchApplication: {
         auto args = reader.pop<smi::LaunchAppArgs>();
@@ -2780,6 +2782,10 @@ static void drainMenuCommands() {
 // whenever music is wanted (not from boot: its 8 MB would be taken all the time). Launched as Atmosphère's own
 // sysmodules are (pm with no storage: its exefs.nsp under atmosphere/contents).
 static void startMusicModule(const char* why) {
+#ifdef CARDSNX_LITE
+    (void)why;
+    return; // Lite: no YouTube Music module (8 MB of system memory, plus streaming)
+#endif
     constexpr u64 kMusic = 0x4200000000484D59ULL;
     std::error_code ec;
     if (!std::filesystem::is_regular_file("sdmc:/atmosphere/contents/4200000000484D59/exefs.nsp", ec)) return;
@@ -3463,8 +3469,10 @@ int main(int argc, char* argv[]) {
     // Discord's "Playing" status during games (nothing until CardsNX's setting is on). Its first
     // HTTPS request crashed this process on 2026-11-28: this build logs each curl step to
     // config/CardsNX/presence.log and keeps symbols (switchu-daemon.elf on the beta release).
+#ifndef CARDSNX_LITE
     switchu::daemon::presence::start();
     switchu::daemon::companion::start(); // (the companion web app: nothing until it's paired and on)
+#endif
 
     while (g_running.load()) {
         if (!g_sleepInProgress) g_bootTimeSynced = switchu::timebudget::syncBootTime();

@@ -58,6 +58,13 @@ extern "C" {
 namespace {
 constinit Result lastHeapFailure{};
 constexpr size_t kHeapLadder[] = {
+#ifdef CARDSNX_LITE
+    // Lite: HOME's peak use is ~50-80 MiB, so it never takes more than 192 MiB of the applet pool.
+    192u * 1024u * 1024u,
+    160u * 1024u * 1024u,
+    128u * 1024u * 1024u,
+    96u * 1024u * 1024u,
+#else
     416u * 1024u * 1024u,
     400u * 1024u * 1024u,
     384u * 1024u * 1024u,
@@ -74,6 +81,7 @@ constexpr size_t kHeapLadder[] = {
     160u * 1024u * 1024u,
     128u * 1024u * 1024u,
     96u * 1024u * 1024u,
+#endif
 };
 }
 
@@ -448,7 +456,13 @@ int main(int argc, char* argv[]) {
     diag::begin("VI", "Select display resolution BEGIN");
     const bool recovery = switchu::recovery::enabled();
     if (recovery) diag::log(diag::Level::Info, "BOOT", "Recovery mode active");
-    const bool prefer1080p = !recovery && chooseResolution();
+#ifdef CARDSNX_LITE
+    // Lite: over a game HOME draws at 720p (half the screen memory); 1080p again once nothing is open.
+    const bool gameOpen = sysStatus.suspended_app_id != 0 || sysStatus.app_running;
+#else
+    const bool gameOpen = false;
+#endif
+    const bool prefer1080p = !recovery && !gameOpen && chooseResolution();
     diag::log(diag::Level::Info, "VI", "Select display resolution END");
 #endif
 

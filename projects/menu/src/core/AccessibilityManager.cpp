@@ -62,6 +62,9 @@ bool AccessibilityManager::initialize(bool enabled, const std::string& voice,
 }
 
 void AccessibilityManager::configure(bool enabled, const std::string& voice) {
+#ifdef CARDSNX_LITE
+    enabled = false; // Lite: no screen reader, so espeak-ng is never loaded
+#endif
     m_enabled = enabled;
     m_voice = voiceForLanguageTag(voice);
     m_speechRate = clampSpeechRate(m_speechRate);
@@ -160,6 +163,9 @@ void AccessibilityManager::shutdown() {
 }
 
 void AccessibilityManager::setEnabled(bool enabled) {
+#ifdef CARDSNX_LITE
+    enabled = false;
+#endif
     if (m_enabled == enabled)
         return;
     m_enabled = enabled;
