@@ -387,6 +387,11 @@ private:
     // glass, no moving background, no network, a small picture budget. Ends when HOME is
     // reopened with nothing behind it.
     bool m_gameMode = false;
+    // How much of the full look is on: 0 over a game, easing back to 1 (about 2.5 s) once the
+    // game is closed, so the moving background and the glass come back smoothly.
+    float m_liveIn = 1.f;
+    std::future<bool> m_netAgainJob; // the network, started again after the game closed
+    void leaveGameMode();
     void switubeDo(Switube::Cmd c, int value = 0);
     float switubePos() const;
     void updateSwitube();

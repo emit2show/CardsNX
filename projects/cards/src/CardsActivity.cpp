@@ -156,6 +156,14 @@ private:
 };
 
 float clamp01(float v) { return std::clamp(v, 0.f, 1.f); }
+#ifdef CARDSNX_LITE
+// Lite: backgrounds (each game's, and the one picture for everything) kept 640 wide and stretched
+// to the screen: under the haze and the frosted glass it doesn't show, and each takes a quarter
+// of the memory (about 0.9 MB instead of 3.7 MB). Kept on the SD card at that size too.
+constexpr int kBackgroundW = 640;
+#else
+constexpr int kBackgroundW = 1280;
+#endif
 float easeOut(float t) { t = clamp01(t); return 1.f - (1.f - t) * (1.f - t) * (1.f - t); }
 float easeIn(float t) { t = clamp01(t); return t * t * t; }
 float easeInOut(float t) {
@@ -727,6 +735,7 @@ bool CardsActivity::onCreate() {
 
 #if defined(CARDSNX_LITE) && defined(SWITCHU_MENU)
     m_gameMode = m_startSuspended != 0 || m_startRunning;
+    m_liveIn = m_gameMode ? 0.f : 1.f;
 #endif
     // More room for pictures than HOME has, when this process has it.
     u64 total = 0;
@@ -1182,6 +1191,7 @@ void CardsActivity::pictureArrived() {
 // a game, a picture fading in, a notice, the lock screen coming or going...
 bool CardsActivity::wantsFullRate() const {
     if (m_leaving || m_returnTex || m_moving || m_dragging || m_musicVolDrag) return true;
+    if (m_liveIn < 1.f && !m_gameMode) return true; // (Lite: the look easing back after a game)
     if (m_wakeStart && m_wakePresentedFrames < 3) return true; // (LockFramePresented counts real frames)
     for (float v : {m_intro, m_pageIn, m_detailIn, m_sheen, m_menuIn, m_taskIn, m_logIn, m_pressT, m_bgFade,
                     m_sheetIn, m_sheetRowsIn, m_quickIn, m_powerIn, m_dotsIn, m_optIn, m_pickIn, m_musicIn,
@@ -1207,6 +1217,28 @@ bool CardsActivity::wantsFullRate() const {
 
 // Deep idle (only drawn on request, the decorations still) is not for what
 // changes by itself without saying so: a countdown, a scan, a transfer.
+// Lite: the game behind HOME was closed. Everything game mode turned off comes back: the pictures'
+// room, the background art (it fades in), the moving background and the glass (eased in by
+// m_liveIn), the music, the network and the look for new software. The TV resolution stays
+// until HOME is next opened.
+void CardsActivity::leaveGameMode() {
+    if (!m_gameMode) return;
+    m_gameMode = false;
+    m_liveIn = std::min(m_liveIn, 0.f);
+    u64 total = 0;
+    svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    nxui::GpuDevice::setImageBudget(std::clamp<u64>(total / 4, 64ull << 20, 160ull << 20));
+    for (auto& entry : m_art)
+        if (!entry.second.bg) entry.second.bgAsked = false; // asked for on the next look
+    m_retryIn = std::min(m_retryIn, 0.2f);
+    m_changesIn = std::min(m_changesIn, 5.f);
+    m_audio.setMusic(homeMusic(), m_settings.musicVolume);
+    if (!g_safeStart && !m_netUp && !m_netAgainJob.valid())
+        m_netAgainJob = std::async(std::launch::async, []() { return startNetwork(); });
+    perfLine("game closed: the full look comes back");
+    app().requestRedraw();
+}
+
 bool CardsActivity::supportsDeepIdle() const {
     if (m_btScanning || m_storageJob.valid() || m_sdTestJob.valid() || m_mtp.on()) return false;
 #ifdef SWITCHU_MENU
@@ -1489,6 +1521,7 @@ void CardsActivity::worker(int index) {
         // Covers, backgrounds and icons as shown last time (by size, box art, SteamGridDB or not).
         const int shownW = job.what == kCard     ? static_cast<int>(300.f * m_pictureScale)
                          : job.what == kIcon     ? static_cast<int>(160.f * m_pictureScale)
+                         : job.what == kBackground ? kBackgroundW
                                                  : 1280;
         const std::string shown =
             (job.what == kCard || job.what == kBackground || job.what == kIcon) && job.game.action.empty()
@@ -1544,6 +1577,7 @@ void CardsActivity::worker(int index) {
                                : job.what == kIcon ? static_cast<int>(160.f * m_pictureScale)
                                : job.what == kCard ? static_cast<int>(300.f * m_pictureScale) // drawn ~250 wide
                                : done.kind == ArtKind::Icon ? 32
+                               : job.what == kBackground ? kBackgroundW
                                                             : 1280;
                 if (job.what == kBackground || job.what == kLaunch) scaleDown(done.rgba, w, h, maxW);
                 else if (job.what == kCard && done.kind == ArtKind::Icon) // an app's icon, on glass ~150 wide: a
@@ -3218,6 +3252,7 @@ void CardsActivity::pumpDaemon() {
                 if (!m_asleep) handleHome();
                 break;
             case M::ApplicationExited: {
+                leaveGameMode(); // (Lite: nothing behind HOME any more)
                 m_launcher.setAppRunning(false);
                 m_launcher.setAppHasForeground(false);
                 m_launcher.setSuspendedTitleId(0);
@@ -3512,7 +3547,7 @@ void CardsActivity::loadWallpaper() {
     if (m_wallJob.valid()) m_wallJob.wait();
     m_wallJob = std::async(std::launch::async, [path]() {
         offScreenCore();
-        return readPicture(path, 1280);
+        return readPicture(path, kBackgroundW);
     });
 }
 
@@ -10351,6 +10386,11 @@ void CardsActivity::onUpdate(float dt) {
     app().input().mergeRightStick();
     static const bool firstUpdate = (startStep("first update"), true);
     (void)firstUpdate;
+    if (!m_gameMode && m_liveIn < 1.f) m_liveIn = std::min(1.f, m_liveIn + dt / 2.5f);
+    if (m_netAgainJob.valid() && m_netAgainJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        m_netUp = m_netAgainJob.get();
+        perfLine(m_netUp ? "network up again after the game" : "network not up after the game");
+    }
     updateSwitube();
 #ifdef SWITCHU_MENU
     switchu::timebudget::poll(); // the clock, once the time service has a session to spare
@@ -11416,7 +11456,7 @@ void CardsActivity::draw(nxui::Renderer& r) {
     // made the first seconds GPU-bound (the menu's own slow-GPU fallback used
     // to catch it a moment later and stay plain for the whole session). Here
     // the fancy glass only comes back once HOME is running steady.
-    m_frosted = !g_safeStart && !m_gameMode && r.gpu().offscreenReady() && !m_gpuSlow && m_time > 1.5f;
+    m_frosted = !g_safeStart && !m_gameMode && m_liveIn > 0.6f && r.gpu().offscreenReady() && !m_gpuSlow && m_time > 1.5f;
     static const bool firstDraw = (startStep("first frame being drawn"), true);
     (void)firstDraw;
     if (m_frosted) {
@@ -11590,14 +11630,15 @@ void CardsActivity::drawBackground(nxui::Renderer& r) {
     };
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
     // A slow drift (zoom and pan), so the art feels alive; launching, it leans in.
-    const bool motion = m_settings.motion && m_settings.bgMotion && !m_gpuSlow && !m_gameMode; // (a slow GPU: it stays still)
+    // (Lite: `drift` eases from 0 to 1 after a game closes, so the movement starts gently.)
+    const float drift = m_settings.motion && m_settings.bgMotion && !m_gpuSlow ? easeInOut(clamp01(m_liveIn)) : 0.f;
     const int style = launchStyle();
     const float lean = !m_leaving ? 0.f
                      : style == kDive ? 0.45f * easeIn(m_leaveT)
                      : style == kZoom || style == kFlip ? 0.10f * easeInOut(m_leaveT) : 0.f;
-    const float zoom = (motion ? 1.06f + 0.03f * std::sin(m_decoTime * 0.11f) : 1.04f) + lean;
-    const float panX = motion ? 0.25f * std::sin(m_decoTime * 0.07f) : 0.f;
-    const float panY = motion ? 0.2f * std::cos(m_decoTime * 0.05f) : 0.f;
+    const float zoom = 1.04f + drift * (0.02f + 0.03f * std::sin(m_decoTime * 0.11f)) + lean;
+    const float panX = drift * 0.25f * std::sin(m_decoTime * 0.07f);
+    const float panY = drift * 0.2f * std::cos(m_decoTime * 0.05f);
     if (m_wallTex && m_wallTex->valid()) { // Settings > Look > Background: one picture for everything
         drawCover(r, m_wallTex.get(), screen, 0.f, kWhite, 0.f, 0.f, zoom, panX, panY);
     } else {
