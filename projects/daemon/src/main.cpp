@@ -1190,7 +1190,43 @@ static void startPowerSequence(const char* source, smi::SystemMessage action) {
     }
 }
 
+#ifdef CARDSNX_LITE
+// Lite (diagnostic): for 40 s after HOME is pressed, every half second, how long a tiny write to the
+// SD card takes and whether this process is still going. If the console freezes, the last lines
+// say what stopped: the SD card (the write times grow, then nothing), or something else (the lines
+// go on while the screen is stuck).
+static std::atomic<u64> g_hbUntil{0};
+static std::atomic<u32> g_hbMainLoops{0};
+static Thread g_hbThread = {};
+static void heartbeatThreadFunc(void*) {
+    u32 n = 0;
+    for (;;) {
+        svcSleepThread(500'000'000ULL);
+        const u64 now = armGetSystemTick();
+        if (now >= g_hbUntil.load()) continue;
+        const u64 t0 = armGetSystemTick();
+        if (FILE* f = std::fopen("sdmc:/config/CardsNX/heartbeat.txt", "w")) {
+            std::fprintf(f, "%u\n", n);
+            std::fclose(f);
+        }
+        const u64 sdMs = armTicksToNs(armGetSystemTick() - t0) / 1'000'000ULL;
+        char line[160];
+        std::snprintf(line, sizeof(line), "beat %u: SD write %llu ms, daemon main loop turns %u, menu active %d",
+                      n++, static_cast<unsigned long long>(sdMs), g_hbMainLoops.load(),
+                      daemon::menu_la::isActive() ? 1 : 0);
+        diag::log(diag::Level::Warn, "HEARTBEAT", line);
+    }
+}
+static void startHeartbeat() {
+    if (R_SUCCEEDED(threadCreate(&g_hbThread, heartbeatThreadFunc, nullptr, nullptr, 0x4000, 0x2b, -2)))
+        threadStart(&g_hbThread);
+}
+#endif
+
 static void openMenuFromHome(const char* source) {
+#ifdef CARDSNX_LITE
+    g_hbUntil.store(armGetSystemTick() + armNsToTicks(40'000'000'000ULL));
+#endif
     const uint64_t homeStartedAt = armGetSystemTick();
     logHomeState(source, "request");
     if (g_homebrewHostTitleId || g_homebrewAppletRunning)
@@ -2801,6 +2837,9 @@ static void startMusicModule(const char* why) {
 }
 
 static void mainLoop() {
+#ifdef CARDSNX_LITE
+    g_hbMainLoops.fetch_add(1);
+#endif
     for (int i = 0; i < 16 && handleGeneralChannel(); ++i) {}
     for (int i = 0; i < 16 && handleAppletMessages(); ++i) {}
     if (!g_sleepInProgress) takeLaunchRequests();
@@ -3448,6 +3487,9 @@ int main(int argc, char* argv[]) {
     if (R_FAILED(rc))
         switchu::FileLog::log("[daemon] control cache worker failed: 0x%X (non-fatal)", rc);
 
+#ifdef CARDSNX_LITE
+    startHeartbeat();
+#endif
     diag::begin("THREAD", "Event manager start BEGIN");
     rc = diag::end("THREAD", "Event manager start END", startEventManager());
     if (R_FAILED(rc))

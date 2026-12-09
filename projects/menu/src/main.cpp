@@ -195,6 +195,15 @@ extern "C" void __appInit(void) {
     diag::begin("IPC", "fsInitialize BEGIN");
     rc = diag::end("IPC", "fsInitialize END", fsInitialize());
     if (R_FAILED(rc)) diagAbortWithResult(rc);
+#ifdef CARDSNX_LITE
+    // Lite (diagnostic): the SD card and the diagnostic log first, so that if HOME freezes
+    // while it opens, the log shows which of the services below it was waiting on.
+    diag::begin("FS", "SD mount (early) BEGIN");
+    const Result earlySd = diag::end("FS", "SD mount (early) END", fsdevMountSdmc());
+    if (R_SUCCEEDED(earlySd))
+        diag::start("sdmc:/config/CardsNX/diagnostic-menu.log",
+                    "sdmc:/config/CardsNX/diagnostic-menu.old", &nxui::g_phase, &nxui::g_phaseSerial);
+#endif
 
     diag::begin("IPC", "appletInitialize BEGIN");
     rc = diag::end("IPC", "appletInitialize END", appletInitialize());
@@ -232,15 +241,27 @@ extern "C" void __appInit(void) {
     // ClockService tries again if it fails here.
     switchu::timebudget::poll();
 
+#ifdef CARDSNX_LITE
+    rc = earlySd; // (mounted above)
+    if (R_FAILED(rc)) {
+        diag::begin("FS", "SD mount BEGIN");
+        rc = diag::end("FS", "SD mount END", fsdevMountSdmc());
+    }
+#else
     diag::begin("FS", "SD mount BEGIN");
     rc = diag::end("FS", "SD mount END", fsdevMountSdmc());
+#endif
     if (R_FAILED(rc)) {
         svcOutputDebugString("[SwitchU-menu] fsdevMountSdmc FAIL, retry", 42);
         svcSleepThread(100'000'000ULL);
         rc = diag::end("FS", "SD mount END", fsdevMountSdmc());
     }
 
+#ifdef CARDSNX_LITE
+    if (R_FAILED(earlySd) && R_SUCCEEDED(rc))
+#else
     if (R_SUCCEEDED(rc))
+#endif
         diag::start("sdmc:/config/CardsNX/diagnostic-menu.log",
                     "sdmc:/config/CardsNX/diagnostic-menu.old", &nxui::g_phase, &nxui::g_phaseSerial);
     switchu::FileLog::open("menu");
