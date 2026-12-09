@@ -730,7 +730,16 @@ bool CardsActivity::onCreate() {
             return R_SUCCEEDED(fsdevCommitDevice("sdmc"));
         },
 #ifdef CARDSNX_LITE
-        [this]() { goBackground(); },
+        [this]() {
+            // Escape hatch: with this file on the SD card, homebrew and forwarders (05...)
+            // close the menu as before; only official games keep it open behind them.
+            const bool homebrew = !m_settings.hbPath.empty() || m_settings.lastGame.rfind("05", 0) == 0;
+            std::error_code ec;
+            if (homebrew && std::filesystem::exists("sdmc:/config/CardsNX/resident_games_only", ec))
+                app().requestExit();
+            else
+                goBackground();
+        },
 #endif
     });
     m_launcher.setStartupStatus(m_startSuspended, m_startRunning);
@@ -1684,6 +1693,7 @@ bool CardsActivity::reserveArtwork(std::uint64_t bytes) {
 }
 
 void CardsActivity::wantArt() {
+    if (m_inBackground) return; // (Lite: nothing loads while out of sight)
     auto& page = games();
     std::vector<Job> jobs;
     auto add = [&](int i, int what) {
@@ -2628,13 +2638,11 @@ void CardsActivity::goBackground() {
     m_inBackground = true;
     m_gameMode = true;
     m_liveIn = 0.f;
-    m_audio.setMusic(false, m_settings.musicVolume);
     m_settings.save();
-    app().gpu().waitIdle(); // (nothing being drawn still uses what goes below)
-    for (auto& entry : m_art) {
-        entry.second.bg.reset();
-        entry.second.bgAsked = false;
-    }
+    // Out of sight it holds as little as it can of what the game uses too: no sound device
+    // open, no pictures on the GPU (all of them come back from the SD card's copies).
+    m_audio.stop();
+    forgetAllArt(false); // (wantArt waits while in the background)
     nxui::GpuDevice::setImageBudget(32ull << 20);
     app().setRenderEnabled(false);
     perfLine("in the background behind the game");
@@ -2644,7 +2652,9 @@ void CardsActivity::goBackground() {
 void CardsActivity::showFromBackground(bool locked) {
     if (!m_inBackground) return;
     m_inBackground = false;
+    m_audio.start();
     comeBack();
+    wantArt(); // the pictures, back from the SD card
     app().setRenderEnabled(true);
     app().requestRedraw();
     if (locked && m_settings.lockScreen) {
