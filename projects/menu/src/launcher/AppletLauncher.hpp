@@ -13,9 +13,6 @@ public:
         // CardsNX Lite: for a game, a resumed game or homebrew in application mode, the
         // menu stays open behind it (unset: it closes, requestExit).
         std::function<void()>     goBackground;
-        // CardsNX Lite: for a game, a resumed game or homebrew in application mode, the
-        // menu stays open behind it (unset: it closes, requestExit).
-        std::function<void()>     goBackground;
     };
 
     void init(Callbacks cbs);
