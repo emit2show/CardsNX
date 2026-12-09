@@ -62,6 +62,7 @@ public:
 #endif
     void onDestroy() override;
     void onUpdate(float dt) override;
+    void onBackground(float dt) override; // (Lite: the menu out of sight behind a game)
     void onRender(nxui::Renderer&) override {}
     void onAfterPresent(nxui::Renderer&) override;
     // Render tiers (nxui::Application): every frame while something moves on
@@ -922,6 +923,11 @@ private:
     bool m_wakeStart = false;
     unsigned m_wakePresentedFrames = 0;
     bool m_asleep = false;
+    // CardsNX Lite: the menu stays open, out of sight, while a game or homebrew it started runs.
+    // HOME then only brings it back: no new menu is started over the game.
+    bool m_inBackground = false;
+    void goBackground();
+    void showFromBackground(bool locked);
     float m_controllerCheckIn = 0.f;
     void updateNotices(float dt);
     std::future<std::uint32_t> m_storageJob;

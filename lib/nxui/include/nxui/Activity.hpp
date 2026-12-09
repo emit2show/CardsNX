@@ -39,6 +39,9 @@ public:
 
     /// Called each frame. Input has already been updated.
     virtual void onUpdate(float dt) {}
+    // Called instead of input, update and drawing while rendering is off
+    // (Application::setRenderEnabled(false)): the app is out of sight.
+    virtual void onBackground(float /*dt*/) {}
 
     /// Called each frame between beginFrame / endFrame.
     /// The rootBox is rendered before this, so anything drawn here

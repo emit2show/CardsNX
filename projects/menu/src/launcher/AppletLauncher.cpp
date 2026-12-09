@@ -158,7 +158,8 @@ bool AppletLauncher::requestLaunch(uint64_t titleId, AccountUid uid) {
 }
 
 void AppletLauncher::closeForLaunch() {
-    if (m_cb.requestExit) m_cb.requestExit();
+    if (m_cb.goBackground) m_cb.goBackground();
+    else if (m_cb.requestExit) m_cb.requestExit();
 }
 
 bool AppletLauncher::resumeApplication() {
@@ -169,8 +170,9 @@ bool AppletLauncher::resumeApplication() {
     switchu::FileLog::log("[launcher] resume: sending command");
     const Result rc = switchu::menu::smi_cmd::resumeApplication();
     switchu::FileLog::log("[launcher] resume: command returned 0x%X", rc);
-    if (R_FAILED(rc) || !m_cb.requestExit) return false;
-    m_cb.requestExit();
+    if (R_FAILED(rc) || (!m_cb.requestExit && !m_cb.goBackground)) return false;
+    if (m_cb.goBackground) m_cb.goBackground();
+    else m_cb.requestExit();
     return true;
 }
 
@@ -574,7 +576,8 @@ static bool startHomebrew(uint64_t hostTitleId, AccountUid uid,
         const Result rc = switchu::menu::smi_cmd::launchHomebrewApp(uid, hostTitleId);
         DebugLog::log("[launcher] homebrew as application via %016lX rc=0x%X", hostTitleId, rc);
         if (R_SUCCEEDED(rc)) {
-            if (cb.requestExit) cb.requestExit();
+            if (cb.goBackground) cb.goBackground();
+            else if (cb.requestExit) cb.requestExit();
             return true;
         }
     }

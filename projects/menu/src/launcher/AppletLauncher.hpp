@@ -10,6 +10,12 @@ public:
         std::function<void()>     playSfxModalHide;
         std::function<void()>     requestExit;
         std::function<bool()>     beforePowerAction;
+        // CardsNX Lite: for a game, a resumed game or homebrew in application mode, the
+        // menu stays open behind it (unset: it closes, requestExit).
+        std::function<void()>     goBackground;
+        // CardsNX Lite: for a game, a resumed game or homebrew in application mode, the
+        // menu stays open behind it (unset: it closes, requestExit).
+        std::function<void()>     goBackground;
     };
 
     void init(Callbacks cbs);

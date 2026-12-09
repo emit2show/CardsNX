@@ -280,6 +280,18 @@ void Application::run() {
         if (dt > 0.1f) dt = 0.016f;
 
         setPhase("sleep and focus handling");
+        if (!m_renderEnabled) {
+            // Out of sight (another program owns the screen): no buttons (they're
+            // that program's), no drawing; only the activity's background tick.
+            setPhase("in the background");
+            if (m_activity) m_activity->onBackground(dt);
+            if (!m_running) break;
+            if (!m_renderEnabled) {
+                svcSleepThread(100'000'000LL);
+                prevTick = armGetSystemTick();
+                continue;
+            }
+        }
         if (m_sleeping) {
             // The console is asleep: nothing is on screen, so stop submitting
             // frames and stop touching input. The activity still gets a slow

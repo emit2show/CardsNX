@@ -23,6 +23,7 @@ enum class MenuMessage : uint32_t {
     OperationFailed       = 11,
     CompanionLaunch       = 12, // HomeNX: the companion app asked for this game (app_id)
     CompanionSettings     = 13, // HomeNX: the companion app changed settings (config/CardsNX/companion_set.json)
+    ResidentShow          = 14, // CardsNX Lite: the menu stayed open behind the game; show it again (payload 1: locked)
 };
 
 enum class SystemMessage : uint32_t {
@@ -62,6 +63,7 @@ enum class SystemMessage : uint32_t {
     MenuReady             = 40,
     MenuClosing           = 41,
     LockFramePresented    = 43,
+    MenuResident          = 44, // CardsNX Lite: the menu stays open behind what it starts next (sent just before it)
 };
 
 enum class MenuStartMode : uint32_t {

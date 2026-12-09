@@ -729,6 +729,9 @@ bool CardsActivity::onCreate() {
             m_settings.save();
             return R_SUCCEEDED(fsdevCommitDevice("sdmc"));
         },
+#ifdef CARDSNX_LITE
+        [this]() { goBackground(); },
+#endif
     });
     m_launcher.setStartupStatus(m_startSuspended, m_startRunning);
 #endif
@@ -2617,6 +2620,49 @@ void CardsActivity::leave(int index, float seconds, std::function<void()> then) 
     m_audio.fadeOut(static_cast<int>(seconds * 1000.f));
 }
 
+#ifdef SWITCHU_MENU
+// Lite: a game (or homebrew) is starting or being resumed. The menu doesn't close: it stops
+// drawing, lets go of what it can, and waits behind it for HOME (ResidentShow).
+void CardsActivity::goBackground() {
+    switchu::menu::smi_cmd::sendSimple(switchu::smi::SystemMessage::MenuResident);
+    m_inBackground = true;
+    m_gameMode = true;
+    m_liveIn = 0.f;
+    m_audio.setMusic(false, m_settings.musicVolume);
+    m_settings.save();
+    app().gpu().waitIdle(); // (nothing being drawn still uses what goes below)
+    for (auto& entry : m_art) {
+        entry.second.bg.reset();
+        entry.second.bgAsked = false;
+    }
+    nxui::GpuDevice::setImageBudget(32ull << 20);
+    app().setRenderEnabled(false);
+    perfLine("in the background behind the game");
+}
+
+// HOME (or the game closing): back on screen, as it was, with the game's card chosen.
+void CardsActivity::showFromBackground(bool locked) {
+    if (!m_inBackground) return;
+    m_inBackground = false;
+    comeBack();
+    app().setRenderEnabled(true);
+    app().requestRedraw();
+    if (locked && m_settings.lockScreen) {
+        lock();
+        m_lockIn = 1.f;
+    }
+    perfLine("back from the background");
+}
+
+void CardsActivity::onBackground(float) {
+    pumpDaemon(); // (only the daemon's messages: HOME, the game closing...)
+}
+#else
+void CardsActivity::goBackground() {}
+void CardsActivity::showFromBackground(bool) {}
+void CardsActivity::onBackground(float) {}
+#endif
+
 void CardsActivity::comeBack() {
     m_launchAs = AccountUidLike{};
     m_leaving = false;
@@ -3252,7 +3298,10 @@ void CardsActivity::pumpDaemon() {
         using M = switchu::smi::MenuMessage;
         switch (n.msg) {
             case M::HomeRequest:
-                if (!m_asleep) handleHome();
+                if (!m_asleep && !m_inBackground) handleHome();
+                break;
+            case M::ResidentShow:
+                showFromBackground(n.payload == 1);
                 break;
             case M::ApplicationExited: {
                 leaveGameMode(); // (Lite: nothing behind HOME any more)
@@ -3334,6 +3383,7 @@ void CardsActivity::pumpDaemon() {
                 m_charging = switchu::smi::batteryPayloadCharging(n.payload);
                 break;
             case M::SleepSequence: // stop drawing (a loop that keeps drawing never lets it sleep)
+                if (m_inBackground) break; // (Lite: not drawing anyway; the game sleeps)
                 m_asleep = true;
                 // Sleeping stops onUpdate, so suspend polling here rather
                 // than relying on the next updateSwitube call.
@@ -3353,6 +3403,7 @@ void CardsActivity::pumpDaemon() {
                 app().setSleeping(true);
                 break;
             case M::WakeUp:
+                if (m_inBackground) break; // (Lite: ResidentShow brings it back if it's wanted)
                 m_asleep = false;
                 {
                     std::lock_guard<std::mutex> lk(m_mu);

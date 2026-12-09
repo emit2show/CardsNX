@@ -297,6 +297,10 @@ static uint64_t g_menuExitExpectedAt = 0;
 // HomeNX: HOME timings handed to the menu (Settings > HomeNX > Return timing).
 static uint64_t g_homePressTick = 0;
 static uint64_t g_homeForegroundTick = 0;
+// CardsNX Lite: the menu stayed open behind the game or homebrew it started (it sent
+// MenuResident). HOME brings it back instead of starting a new menu over the game.
+static bool g_menuInBackground = false;
+
 static uint8_t g_lastBatteryPercent = 0xFF;
 static PsmChargerType g_lastChargerType = (PsmChargerType)0xFF;
 
@@ -305,7 +309,7 @@ static bool shouldDeferViewPolling() {
     if (g_sleepInProgress.load() || g_pendingHomeMenuLaunch) return true;
     return daemon::app::isRunning() &&
            daemon::app::hasForeground() &&
-           !daemon::menu_la::isActive() &&
+           (!daemon::menu_la::isActive() || g_menuInBackground) &&
            !g_foregroundAppletActive;
 }
 
@@ -1042,7 +1046,7 @@ static Result launchPendingHomeMenu() {
 }
 
 static bool menuExitExpected() {
-    return daemon::menu_la::hasHolder() && !g_actionQueue.empty();
+    return daemon::menu_la::hasHolder() && !g_actionQueue.empty() && !g_menuInBackground;
 }
 
 // HomeNX: the menu said it was closing but its process is still there. Whatever
@@ -1190,6 +1194,29 @@ static void startPowerSequence(const char* source, smi::SystemMessage action) {
     }
 }
 
+// Lite: the menu that stayed open behind the game comes back on screen (HOME, the
+// game closing, waking with the lock screen on). No new menu: AM gives the
+// foreground back to this applet and to the menu it holds.
+static void showResidentMenu(const char* why, bool locked) {
+    if (!g_menuInBackground) return;
+    g_menuInBackground = false;
+    if (g_homebrewHostTitleId && !locked
+        && std::filesystem::exists("sdmc:/config/CardsNX/homebrew_close_on_home")) {
+        closeHomebrewApp("home");
+    }
+    const Result rc = appletRequestToGetForeground();
+    if (daemon::app::isRunning()) {
+        daemon::app::onHomeSuspend();
+        stopHomebrewPlayClock();
+        pushNotification(smi::MenuMessage::ApplicationSuspended, daemon::app::suspendedTitleId(), 0);
+    }
+    pushNotification(smi::MenuMessage::ResidentShow, 0, locked ? 1u : 0u);
+    armCatalogHold(kCatalogHoldAfterHomeNs);
+    switchu::FileLog::log("[resident] menu back on screen (%s) rc=0x%X running=%d suspended=0x%016lX",
+                          why, rc, daemon::app::isRunning() ? 1 : 0,
+                          static_cast<unsigned long>(daemon::app::suspendedTitleId()));
+}
+
 #ifdef CARDSNX_LITE
 // Lite (diagnostic): for 40 s after HOME is pressed, every half second, how long a tiny write to the
 // SD card takes and whether this process is still going. If the console freezes, the last lines
@@ -1260,7 +1287,9 @@ static void openMenuFromHome(const char* source) {
         return;
     }
 
-    if (daemon::menu_la::isActive()) {
+    if (daemon::menu_la::isActive() && g_menuInBackground) {
+        showResidentMenu(source, false);
+    } else if (daemon::menu_la::isActive()) {
         switchu::FileLog::log("[%s] HOME forwarding HomeRequest to active menu", source);
         pushNotification(smi::MenuMessage::HomeRequest);
     } else if (g_foregroundAppletActive) {
@@ -1403,6 +1432,19 @@ static void finishSleepSequence() {
 
     if (lockEnabled)
         appletInvalidateTransitionLayer();
+    if (g_menuInBackground && daemon::menu_la::isActive()) {
+        // Lite: the menu is behind the game. With the lock screen, it comes back locked;
+        // without, the game simply carries on.
+        if (lockEnabled) {
+            showResidentMenu("wake-lock", true);
+            return;
+        }
+        if (daemon::app::hasForeground() || R_SUCCEEDED(daemon::app::resume())) {
+            g_systemHasForeground = false;
+            startHomebrewPlayClock();
+        }
+        return;
+    }
     const auto target = lock_screen::wakeTarget(lockEnabled,
         daemon::menu_la::isActive(), daemon::app::isRunning());
     if (target == lock_screen::WakeTarget::LockedMenu) {
@@ -2181,6 +2223,12 @@ static bool handleMenuCommand() {
         switchu::FileLog::log("[smi] menu closing");
         break;
 
+    case smi::SystemMessage::MenuResident:
+        g_menuInBackground = true;
+        switchu::FileLog::log("[resident] the menu stays open behind what it starts (actions=%zu)",
+                              g_actionQueue.size());
+        break;
+
 
     }
 
@@ -2544,7 +2592,7 @@ static u64 requestedNroMemory() {
 }
 
 static bool handleAction(daemon::SystemAction& action) {
-    if (daemon::menu_la::hasHolder() || g_foregroundAppletActive)
+    if ((daemon::menu_la::hasHolder() && !g_menuInBackground) || g_foregroundAppletActive)
         return false;
 
     switchu::FileLog::log("[action] handling type=%u", (u32)action.type);
@@ -2583,6 +2631,11 @@ static bool handleAction(daemon::SystemAction& action) {
             recordOperationResult(action.requestId, smi::SystemMessage::LaunchHomebrewApp, rc, action.titleId);
             if (R_FAILED(rc)) {
                 switchu::FileLog::log("[action] homebrew app FAIL: 0x%X (no game could be borrowed)", rc);
+                if (g_menuInBackground) { // (Lite: the menu behind it comes back, with the reason)
+                    showResidentMenu("homebrew failed", false);
+                    pushNotification(smi::MenuMessage::OperationFailed, 0, rc);
+                    return true;
+                }
                 char why[48];
                 std::snprintf(why, sizeof(why), "launch rc=0x%X", rc);
                 fallBackToHomebrewApplet(why);
@@ -2600,8 +2653,13 @@ static bool handleAction(daemon::SystemAction& action) {
                                   rc, action.titleId);
             if (R_FAILED(rc)) {
                 switchu::FileLog::log("[action] launch 0x%016lX FAIL: 0x%X", action.titleId, rc);
-                daemon::menu_la::launch(smi::MenuStartMode::MainMenu,
-                                        buildSystemStatus());
+                if (g_menuInBackground) {
+                    showResidentMenu("launch failed", false);
+                    pushNotification(smi::MenuMessage::OperationFailed, 0, rc);
+                } else {
+                    daemon::menu_la::launch(smi::MenuStartMode::MainMenu,
+                                            buildSystemStatus());
+                }
             }
             return true;
         }
@@ -2620,8 +2678,13 @@ static bool handleAction(daemon::SystemAction& action) {
                                   rc, daemon::app::suspendedTitleId());
             if (R_FAILED(rc)) {
                 switchu::FileLog::log("[action] resume FAIL: 0x%X", rc);
-                daemon::menu_la::launch(smi::MenuStartMode::MainMenu,
-                                        buildSystemStatus());
+                if (g_menuInBackground) {
+                    showResidentMenu("resume failed", false);
+                    pushNotification(smi::MenuMessage::OperationFailed, 0, rc);
+                } else {
+                    daemon::menu_la::launch(smi::MenuStartMode::MainMenu,
+                                            buildSystemStatus());
+                }
             }
             return true;
         }
@@ -2797,8 +2860,8 @@ static bool handleAction(daemon::SystemAction& action) {
 }
 
 static bool consumeOneAction() {
-    if (g_pendingHomeMenuLaunch || g_actionQueue.empty() || daemon::menu_la::hasHolder() ||
-        g_foregroundAppletActive)
+    if (g_pendingHomeMenuLaunch || g_actionQueue.empty()
+        || (daemon::menu_la::hasHolder() && !g_menuInBackground) || g_foregroundAppletActive)
         return false;
 
     daemon::SystemAction action{};
@@ -2971,7 +3034,10 @@ static void mainLoop() {
         const bool homebrewDiedEarly = g_homebrewHostTitleId != 0 &&
             armTicksToNs(armGetSystemTick() - g_homebrewLaunchedAt) < 2'500'000'000ULL;
         releaseHomebrewHost();
-        if (daemon::menu_la::isActive()) {
+        if (daemon::menu_la::isActive() && g_menuInBackground) {
+            showResidentMenu("app-exit", false); // (Lite: back on screen, then told the game is gone)
+            pushNotification(smi::MenuMessage::ApplicationExited);
+        } else if (daemon::menu_la::isActive()) {
             pushNotification(smi::MenuMessage::ApplicationExited);
         } else if (g_pendingHomeMenuLaunch) {
             switchu::FileLog::log("[home] app exited during foreground handoff");
