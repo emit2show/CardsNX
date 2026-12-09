@@ -747,6 +747,11 @@ bool CardsActivity::onCreate() {
 #if defined(CARDSNX_LITE) && defined(SWITCHU_MENU)
     m_gameMode = m_startSuspended != 0 || m_startRunning;
     m_liveIn = m_gameMode ? 0.f : 1.f;
+    if (m_hiddenStart) { // behind homebrew: nothing drawn, loaded or played until HOME
+        m_gameMode = true;
+        m_inBackground = true;
+        app().setRenderEnabled(false);
+    }
 #endif
     // More room for pictures than HOME has, when this process has it.
     u64 total = 0;
@@ -2651,7 +2656,8 @@ void CardsActivity::goBackground() {
 void CardsActivity::showFromBackground(bool locked) {
     if (!m_inBackground) return;
     m_inBackground = false;
-    m_audio.start();
+    if (m_hiddenStart) appletSetAppletWindowVisibility(true); // (started hidden: shown now)
+    if (m_startStage >= 2) m_audio.start(); // (else it starts at its usual moment, 1.5 s in)
     comeBack();
     wantArt(); // the pictures, back from the SD card
     app().setRenderEnabled(true);

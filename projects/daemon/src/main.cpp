@@ -300,6 +300,12 @@ static uint64_t g_homeForegroundTick = 0;
 // CardsNX Lite: the menu stayed open behind the game or homebrew it started (it sent
 // MenuResident). HOME brings it back instead of starting a new menu over the game.
 static bool g_menuInBackground = false;
+// Lite: behind homebrew (which needs the focus to start, so the menu closes for it), a menu
+// is started hidden a few seconds later; HOME then only shows it.
+static uint64_t g_hiddenMenuAt = 0;        // when to start it (0: not wanted)
+static uint64_t g_hiddenMenuStartedAt = 0; // it was just started (watching it doesn't take the focus)
+static bool g_hiddenMenuDisabled = false;  // it took the focus once: not again until restart
+static bool g_hiddenMenuReadySaid = false;
 
 static uint8_t g_lastBatteryPercent = 0xFF;
 static PsmChargerType g_lastChargerType = (PsmChargerType)0xFF;
@@ -1200,6 +1206,7 @@ static void startPowerSequence(const char* source, smi::SystemMessage action) {
 static void showResidentMenu(const char* why, bool locked) {
     if (!g_menuInBackground) return;
     g_menuInBackground = false;
+    g_hiddenMenuStartedAt = 0; // (the foreground it takes now is wanted)
     if (g_homebrewHostTitleId && !locked
         && std::filesystem::exists("sdmc:/config/CardsNX/homebrew_close_on_home")) {
         closeHomebrewApp("home");
@@ -1215,6 +1222,84 @@ static void showResidentMenu(const char* why, bool locked) {
     switchu::FileLog::log("[resident] menu back on screen (%s) rc=0x%X running=%d suspended=0x%016lX",
                           why, rc, daemon::app::isRunning() ? 1 : 0,
                           static_cast<unsigned long>(daemon::app::suspendedTitleId()));
+}
+
+// Lite: a line over the game through Ultrahand's notifications (when it's installed and
+// Settings > Notifications haven't been turned off).
+static void liteNotify(const char* title, const char* text) {
+    std::error_code ec;
+    if (!std::filesystem::exists("sdmc:/switch/.overlays/ovlmenu.ovl", ec)
+        || std::filesystem::exists("sdmc:/config/CardsNX/no_popups", ec))
+        return;
+    std::filesystem::create_directories("sdmc:/config/ultrahand/notifications", ec);
+    char path[96];
+    std::snprintf(path, sizeof(path), "sdmc:/config/ultrahand/notifications/CardsNX-%llu.notify",
+                  static_cast<unsigned long long>(armGetSystemTick()));
+    if (FILE* f = std::fopen(path, "wb")) {
+        std::fprintf(f, "{\"title\":\"%s\",\"text\":\"%s\",\"font_size\":22,\"priority\":20,"
+                        "\"duration\":3000,\"show_time\":\"false\"}", title, text);
+        std::fclose(f);
+    }
+}
+
+static bool cardsIsHome() {
+    std::string frontend;
+    std::getline(std::ifstream("sdmc:/config/CardsNX/frontend.txt"), frontend);
+    return frontend.rfind("cards", 0) == 0;
+}
+
+// Homebrew is open (a forwarder, or an .nro in a borrowed game): the menu that closed for
+// it comes back hidden a little later.
+static void scheduleHiddenMenu(const char* why) {
+    if (g_hiddenMenuDisabled || g_menuInBackground || !cardsIsHome()) return;
+    g_hiddenMenuAt = armGetSystemTick() + armNsToTicks(8'000'000'000ULL);
+    switchu::FileLog::log("[hidden] menu wanted behind homebrew in 8 s (%s)", why);
+}
+
+static void tryHiddenMenu() {
+    if (g_hiddenMenuStartedAt) { // watching the hidden menu's first seconds
+        const uint64_t ms = armTicksToNs(armGetSystemTick() - g_hiddenMenuStartedAt) / 1'000'000ULL;
+        if (!g_hiddenMenuReadySaid && ms > 4000 && daemon::menu_la::isActive()) {
+            g_hiddenMenuReadySaid = true;
+            liteNotify("CardsNX", "Menu pronto");
+            switchu::FileLog::log("[hidden] menu ready behind the homebrew");
+        }
+        if (ms > 15000) g_hiddenMenuStartedAt = 0;
+    }
+    if (!g_hiddenMenuAt || armGetSystemTick() < g_hiddenMenuAt) return;
+    if (!daemon::app::isRunning()) { g_hiddenMenuAt = 0; return; }
+    if (!daemon::app::hasForeground() || daemon::menu_la::hasHolder() || g_pendingHomeMenuLaunch
+        || g_foregroundAppletActive || g_sleepInProgress || !g_actionQueue.empty()) {
+        g_hiddenMenuAt = armGetSystemTick() + armNsToTicks(2'000'000'000ULL); // later
+        return;
+    }
+    g_hiddenMenuAt = 0;
+    liteNotify("CardsNX", "A preparar o menu...");
+    const auto status = buildSystemStatus();
+    const Result rc = daemon::menu_la::launchHidden(status);
+    switchu::FileLog::logCommit("[hidden] menu started hidden rc=0x%X suspended=0x%016lX", rc,
+                                static_cast<unsigned long>(status.suspended_app_id));
+    if (R_SUCCEEDED(rc)) {
+        g_menuInBackground = true;
+        g_hiddenMenuStartedAt = armGetSystemTick();
+        g_hiddenMenuReadySaid = false;
+    }
+}
+
+// It took the screen or the focus from the homebrew: it goes, the homebrew comes back,
+// and no hidden menu again until the console restarts.
+static void hiddenMenuTookFocus() {
+    switchu::FileLog::logCommit("[hidden] the hidden menu took the foreground: closing it, back to the homebrew");
+    g_hiddenMenuStartedAt = 0;
+    g_hiddenMenuDisabled = true;
+    g_menuInBackground = false;
+    daemon::menu_la::terminateWithin(1'000'000'000ULL);
+    if (daemon::app::isRunning()) {
+        const Result rc = daemon::app::resume();
+        if (R_SUCCEEDED(rc)) g_systemHasForeground = false;
+        switchu::FileLog::log("[hidden] homebrew back rc=0x%X", rc);
+    }
+    liteNotify("CardsNX", "Menu em fundo desligado ate reiniciar");
 }
 
 #ifdef CARDSNX_LITE
@@ -1487,6 +1572,10 @@ static bool handleAppletMessages() {
     switch (msg) {
         case 1:
         switchu::FileLog::log("[ae] -> ChangeIntoForeground");
+        if (g_hiddenMenuStartedAt && g_menuInBackground) { // nobody asked for it: the hidden menu did
+            hiddenMenuTookFocus();
+            break;
+        }
         if (!g_systemHasForeground)
             g_pendingHomeMenuRetryAt = 0;
         g_systemHasForeground = true;
@@ -2615,6 +2704,7 @@ static bool handleAction(daemon::SystemAction& action) {
                     g_systemHasForeground = false;
                     startHomebrewPlayClock();
                     action.titleId = host;
+                    scheduleHiddenMenu("homebrew app");
                     return true;
                 }
                 switchu::FileLog::log("[action] homebrew host 0x%016lX FAIL: 0x%X", host, rc);
@@ -2649,6 +2739,7 @@ static bool handleAction(daemon::SystemAction& action) {
             Result rc = diag::end("APP", "Game launch END", daemon::app::launch(action.titleId, action.uid));
             diag::stage.store("daemon main loop");
             if (R_SUCCEEDED(rc)) g_systemHasForeground = false;
+            if (R_SUCCEEDED(rc) && (action.titleId >> 56) == 0x05) scheduleHiddenMenu("forwarder");
             recordOperationResult(action.requestId, smi::SystemMessage::LaunchApplication,
                                   rc, action.titleId);
             if (R_FAILED(rc)) {
@@ -2672,6 +2763,9 @@ static bool handleAction(daemon::SystemAction& action) {
             if (R_SUCCEEDED(rc)) {
                 g_systemHasForeground = false;
                 startHomebrewPlayClock();
+                if (!g_menuInBackground
+                    && (g_homebrewHostTitleId || (daemon::app::suspendedTitleId() >> 56) == 0x05))
+                    scheduleHiddenMenu("homebrew resumed");
             }
             switchu::FileLog::log("[action] resume: app::resume() -> 0x%X", rc);
             recordOperationResult(action.requestId, smi::SystemMessage::ResumeApplication,
@@ -2996,6 +3090,10 @@ static void mainLoop() {
 
     drainMenuCommands(); // anything it sent while closing, before its holder goes
     if (daemon::menu_la::checkFinished()) {
+        if (g_menuInBackground) // (Lite: it ended while out of sight: nothing is behind the game any more)
+            switchu::FileLog::logCommit("[resident] the menu behind the game ended");
+        g_menuInBackground = false;
+        g_hiddenMenuStartedAt = 0;
         const uint64_t runtimeNs = daemon::menu_la::lastRuntimeNs();
         switchu::FileLog::log("[main] menu exited (reason=%d runtime=%lums)",
             (int)daemon::menu_la::exitReason(),
@@ -3026,6 +3124,7 @@ static void mainLoop() {
 
     const bool consumedAction = consumeOneAction();
     didWork |= consumedAction;
+    tryHiddenMenu();
 
     if (daemon::app::checkFinished()) {
         switchu::FileLog::log("[main] app exited");

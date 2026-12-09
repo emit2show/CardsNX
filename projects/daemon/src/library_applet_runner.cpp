@@ -44,7 +44,7 @@ Result exitReasonResult(LibAppletExitReason reason) {
 
 } // namespace
 
-Result createForegroundApplet(AppletHolder* holder, AppletId id, uint64_t timeoutNs) {
+Result createForegroundApplet(AppletHolder* holder, AppletId id, uint64_t timeoutNs, LibAppletMode mode) {
     Result rc = waitForLaunchable(timeoutNs);
     if (R_FAILED(rc))
         return rc;
@@ -52,7 +52,7 @@ Result createForegroundApplet(AppletHolder* holder, AppletId id, uint64_t timeou
     // libnx's create and start wrappers can wait indefinitely for AM when
     // the foreground changes. Use the same commands with a bounded wait.
     *holder = {};
-    holder->mode = LibAppletMode_AllForeground;
+    holder->mode = mode;
     const struct {
         u32 id;
         u32 mode;

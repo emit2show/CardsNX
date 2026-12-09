@@ -56,6 +56,7 @@ public:
     explicit CardsActivity(std::uint64_t suspendedId = 0, bool appRunning = false, bool atBoot = true,
                            bool fromApplet = false);
     void setWakeStart(bool wake) { m_wakeStart = wake; }
+    void setHiddenStart(bool hidden) { m_hiddenStart = hidden; } // (Lite: behind homebrew, out of sight)
     bool onCreate() override;
 #ifdef SWITCHU_MENU
     bool presentInitialFrame(nxui::Renderer& ren) override;
@@ -926,6 +927,7 @@ private:
     // CardsNX Lite: the menu stays open, out of sight, while a game or homebrew it started runs.
     // HOME then only brings it back: no new menu is started over the game.
     bool m_inBackground = false;
+    bool m_hiddenStart = false; // started hidden (AllForegroundInitiallyHidden): shown by making its window visible
     void goBackground();
     void showFromBackground(bool locked);
     float m_controllerCheckIn = 0.f;

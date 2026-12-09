@@ -71,6 +71,7 @@ enum class MenuStartMode : uint32_t {
     StartupBoot    = 1,
     AppletReturn   = 2,
     WakeUp         = 3, // show the lock screen before the suspended game can resume
+    Hidden         = 5, // CardsNX Lite: started out of sight behind homebrew; HOME shows it (ResidentShow)
 };
 
 struct CommandHeader {

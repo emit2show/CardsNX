@@ -594,6 +594,7 @@ int main(int argc, char* argv[]) {
                 startMode == switchu::smi::MenuStartMode::StartupBoot,
                 startMode == switchu::smi::MenuStartMode::AppletReturn);
             activity->setWakeStart(startMode == switchu::smi::MenuStartMode::WakeUp);
+            activity->setHiddenStart(startMode == switchu::smi::MenuStartMode::Hidden);
             app.setActivity(std::move(activity));
         }
         else if (startupConfig.tutorialCompleted || startMode == switchu::smi::MenuStartMode::WakeUp)

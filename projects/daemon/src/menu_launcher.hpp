@@ -22,6 +22,8 @@ static bool g_commandEventAvailable = false;
 static LibAppletExitReason g_lastExitReason = LibAppletExitReason_Normal;
 static uint64_t g_startedAtTick = 0;
 static uint64_t g_lastRuntimeNs = 0;
+// CardsNX Lite: AllForegroundInitiallyHidden for a menu started out of sight (launchHidden).
+static LibAppletMode g_createMode = LibAppletMode_AllForeground;
 
 inline bool hasHolder() {
     return g_holderCreated;
@@ -58,7 +60,7 @@ inline Result create() {
     switchu::FileLog::log("[menu_la] create begin active=%d holderActive=%d",
                           g_active ? 1 : 0,
                           (g_active && appletHolderActive(&g_holder)) ? 1 : 0);
-    Result rc = createForegroundApplet(&g_holder, kMenuAppletId);
+    Result rc = createForegroundApplet(&g_holder, kMenuAppletId, 250000000, g_createMode);
     if (R_FAILED(rc)) {
         switchu::FileLog::log("[menu_la] CreateLibApplet id=0x%X FAIL: 0x%X",
                               (u32)kMenuAppletId, rc);
@@ -193,6 +195,15 @@ inline Result launch(smi::MenuStartMode mode, const smi::SystemStatus& status) {
     Result rc = prepare();
     if (R_FAILED(rc)) return rc;
     return startPrepared(mode, status);
+}
+
+// CardsNX Lite: the menu started hidden, behind homebrew that's already running, so that
+// HOME only has to show it (no menu is started at the moment the game is suspended).
+inline Result launchHidden(const smi::SystemStatus& status) {
+    g_createMode = LibAppletMode_AllForegroundInitiallyHidden;
+    const Result rc = launch(smi::MenuStartMode::Hidden, status);
+    g_createMode = LibAppletMode_AllForeground;
+    return rc;
 }
 
 // HomeNX: terminate() with a chosen wait for the menu to exit on its own.

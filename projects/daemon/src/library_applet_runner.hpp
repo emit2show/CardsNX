@@ -7,7 +7,8 @@
 
 namespace switchu::daemon {
 
-Result createForegroundApplet(AppletHolder* holder, AppletId id, uint64_t timeoutNs = 250000000);
+Result createForegroundApplet(AppletHolder* holder, AppletId id, uint64_t timeoutNs = 250000000,
+                              LibAppletMode mode = LibAppletMode_AllForeground);
 Result startForegroundApplet(AppletHolder* holder, uint64_t timeoutNs = 250000000);
 
 struct LibraryAppletInput {
