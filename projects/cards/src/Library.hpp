@@ -204,6 +204,13 @@ struct PlayTotal {
 };
 bool playTotals(AccountUidLike user, std::map<std::uint64_t, PlayTotal>& out, const std::atomic<bool>* stop = nullptr);
 void forgetArt(std::uint64_t id); // the next ask downloads them again
+#ifdef CARDSNX_LITE
+// Lite: pictures come from the internet only for a game you asked (+ > Pictures > Download new
+// pictures). Everything else uses what's on the SD card, or the game's own icon.
+void allowPictureDownload(std::uint64_t id);
+bool pictureDownloadAllowed(std::uint64_t id);
+void setPicturesOffline(bool offline); // this thread's picture fetches: no internet
+#endif
 // Covers and backgrounds as they're shown (opened and shrunk), kept compressed in cards/shown/:
 // read as they are next time. Opening and shrinking a cover took 0.1 to 1 s at every
 // start of HOME (and HOME starts again after every game).

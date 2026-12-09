@@ -1516,6 +1516,9 @@ void CardsActivity::worker(int index) {
         try {
         takeArtworkReadStats();
         const std::uint64_t jobStart = armGetSystemTick();
+#ifdef CARDSNX_LITE
+        setPicturesOffline(!pictureDownloadAllowed(job.game.id)); // (only the games you asked for)
+#endif
         const Game look = forLookup(job.game); // (renamed: its pictures are found by its real name)
         std::vector<std::uint8_t> data;
         // Covers, backgrounds and icons as shown last time (by size, box art, SteamGridDB or not).
@@ -3903,6 +3906,8 @@ void CardsActivity::lock(bool shuffle) {
     m_pwSetup = false;
     m_pw.startUnlock();
 #endif
+    m_unlockButton = -1;
+    m_unlockPresses = 0;
 }
 
 // The unlock animation starts: what the lock held comes back (the music, if
@@ -4001,6 +4006,36 @@ bool CardsActivity::updateLock(float dt) {
         return true;
     }
 #endif
+#ifdef CARDSNX_LITE
+    // The same button three times (a touch counts as its own "button"), each within a second of
+    // the last: a press in a bag or a pocket doesn't open it.
+    int which = in.touchUp() ? 100 : -1;
+    {
+        int index = 0;
+        for (B b : {B::A, B::B, B::X, B::Y, B::L, B::R, B::ZL, B::ZR, B::Plus, B::Minus, B::DUp, B::DDown, B::DLeft, B::DRight}) {
+            if (which < 0 && in.isDown(b)) which = index;
+            ++index;
+        }
+    }
+    if (which >= 0 && m_lockIn > 0.25f) {
+        if (which == m_unlockButton && m_time - m_unlockPressAt < 1.f) ++m_unlockPresses;
+        else {
+            m_unlockButton = which;
+            m_unlockPresses = 1;
+        }
+        m_unlockPressAt = m_time;
+        if (m_unlockPresses >= 3) {
+            m_unlockButton = -1;
+            m_unlockPresses = 0;
+            beginUnlock();
+            m_audio.play("activation");
+        } else {
+            m_audio.play("navigation");
+        }
+    } else if (m_unlockPresses > 0 && m_time - m_unlockPressAt >= 1.f) {
+        m_unlockPresses = 0; // too slow: start again
+    }
+#else
     bool pressed = in.touchUp();
     for (B b : {B::A, B::B, B::X, B::Y, B::L, B::R, B::ZL, B::ZR, B::Plus, B::Minus, B::DUp, B::DDown, B::DLeft, B::DRight})
         pressed |= in.isDown(b);
@@ -4008,6 +4043,7 @@ bool CardsActivity::updateLock(float dt) {
         beginUnlock();
         m_audio.play("activation");
     }
+#endif
     return true;
 }
 
@@ -4103,8 +4139,18 @@ void CardsActivity::drawLock(nxui::Renderer& r) {
     }
     // The way in, breathing.
     const float pulse = 0.55f + 0.45f * (0.5f + 0.5f * std::sin(m_decoTime * 2.4f));
+#ifdef CARDSNX_LITE
+    const std::string hint = "Press the same button 3 times";
+    // Three marks under the clock fill in as the presses come.
+    for (int i = 0; i < 3; ++i) {
+        const bool lit = i < m_unlockPresses;
+        r.drawRoundedRect({640.f - 56.f + i * 40.f, 612.f + lift, 32.f, 5.f},
+                          nxui::Color(1.f, 1.f, 1.f, (lit ? 1.f : 0.35f * pulse) * a), 2.5f);
+    }
+#else
     const std::string hint = "Press any button";
     r.drawRoundedRect({640.f - 56.f, 612.f + lift, 112.f, 5.f}, nxui::Color(1.f, 1.f, 1.f, 0.55f * a * pulse), 2.5f);
+#endif
     textMid(r, m_fLabel, hint, 640.f - measured(m_fLabel, hint).x * 0.5f, 648.f + lift, kWhite.withAlpha(0.85f * a * pulse));
 }
 
@@ -4614,6 +4660,10 @@ void CardsActivity::openOptions() {
     if (g.action.empty()) {
         const std::uint64_t id = g.id;
         pictures.push_back(action("Download new pictures", [this, id]() {
+#ifdef CARDSNX_LITE
+            allowPictureDownload(id);
+            say("Downloading this game's pictures...");
+#endif
             forgetArt(id);
             auto it = m_art.find(id);
             if (it != m_art.end()) {
@@ -11025,7 +11075,14 @@ void CardsActivity::onUpdate(float dt) {
         m_lastActivity = m_time;
         if (m_saveAllQuiet && m_saveAllJob.valid()) m_saveAllStop = true;
     }
+#ifdef CARDSNX_LITE
+    // Lite: never on its own. Downloading and writing every game's pictures in the background kept
+    // the SD card and the network busy, and the menu could be closed for a game in the middle of it.
+    // Settings > Pictures > Save every picture now still does it when asked.
+    if (false) {
+#else
     if (!m_autoSaveAsked && m_netReady && !m_leaving && m_time - m_lastActivity > 45.f && !m_saveAllJob.valid()) {
+#endif
         m_autoSaveAsked = true;
         const long long now = static_cast<long long>(std::time(nullptr));
         if (now - m_settings.picturesAt > 6 * 3600 || now < m_settings.picturesAt) saveAllPictures(true);

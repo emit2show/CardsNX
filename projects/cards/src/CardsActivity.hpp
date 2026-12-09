@@ -343,6 +343,9 @@ private:
     bool m_tv1080 = false; // Settings > Look > TV resolution (config/CardsNX/resolution.txt)
     bool m_locked = false, m_lockFonts = false;
     float m_lockIn = 0.f, m_unlockT = -1.f; // opening it: 0 -> 1, then it's gone
+    // Lite: the lock opens with the same button three times, as the Switch's own HOME does.
+    int m_unlockButton = -1, m_unlockPresses = 0;
+    float m_unlockPressAt = -10.f;
     float m_lockIdle = 0.f;                 // locked and ignored for this long
     bool m_musicPausedForLock = false;      // the lock screen paused the music
     bool m_switubePausedForLock = false;

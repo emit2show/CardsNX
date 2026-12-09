@@ -75,10 +75,19 @@ size_t toString(char* p, size_t size, size_t n, void* user) {
 
 thread_local CURL* t_curl = nullptr; // each worker's: its connections stay open
 
+#ifdef CARDSNX_LITE
+std::mutex g_pictureAllowMutex;
+std::set<std::uint64_t> g_pictureAllowed;
+thread_local bool t_picturesOffline = false; // (Lite: see allowPictureDownload)
+#endif
+
 // GET, the body in `out`; the HTTP status (0: no answer).
 long get(const std::string& url, std::string& out, const std::vector<std::string>& headers = {}) {
     out.clear();
     if (g_safeStart) return 0;
+#ifdef CARDSNX_LITE
+    if (t_picturesOffline) return 0; // (a picture nobody asked to download)
+#endif
     if (!t_curl) t_curl = curl_easy_init();
     CURL* c = t_curl;
     if (!c) return 0;
@@ -915,6 +924,9 @@ size_t toFile(char* p, size_t size, size_t n, void* user) {
 } // namespace
 
 bool download(const std::string& url, const std::string& path) {
+#ifdef CARDSNX_LITE
+    if (t_picturesOffline) return false;
+#endif
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     const std::string part = path + ".part";
@@ -1513,6 +1525,18 @@ void forgetShown(std::uint64_t id) {
     for (const auto& e : std::filesystem::directory_iterator(std::string(kCacheDir) + "/shown", ec))
         if (e.path().filename().string().rfind(start, 0) == 0) std::filesystem::remove(e.path(), ec);
 }
+
+#ifdef CARDSNX_LITE
+void allowPictureDownload(std::uint64_t id) {
+    std::lock_guard<std::mutex> lk(g_pictureAllowMutex);
+    g_pictureAllowed.insert(id);
+}
+bool pictureDownloadAllowed(std::uint64_t id) {
+    std::lock_guard<std::mutex> lk(g_pictureAllowMutex);
+    return g_pictureAllowed.count(id) != 0;
+}
+void setPicturesOffline(bool offline) { t_picturesOffline = offline; }
+#endif
 
 void forgetArt(std::uint64_t id) {
     forgetShown(id);
