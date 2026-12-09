@@ -731,14 +731,13 @@ bool CardsActivity::onCreate() {
         },
 #ifdef CARDSNX_LITE
         [this]() {
-            // Escape hatch: with this file on the SD card, homebrew and forwarders (05...)
-            // close the menu as before; only official games keep it open behind them.
+            // Only official games keep the menu open behind them. Homebrew (an .nro, or a
+            // forwarder, 05...) is built with libnx, which waits at start for the focus:
+            // AM doesn't give it while this menu stays open, so it hung on a black screen
+            // and couldn't be closed. For those the menu closes, as it always did.
             const bool homebrew = !m_settings.hbPath.empty() || m_settings.lastGame.rfind("05", 0) == 0;
-            std::error_code ec;
-            if (homebrew && std::filesystem::exists("sdmc:/config/CardsNX/resident_games_only", ec))
-                app().requestExit();
-            else
-                goBackground();
+            if (homebrew) app().requestExit();
+            else goBackground();
         },
 #endif
     });
