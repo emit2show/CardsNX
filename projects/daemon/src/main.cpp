@@ -1025,6 +1025,11 @@ static Result launchPendingHomeMenu() {
     g_pendingHomeMenuRetryAt = 0;
 
     const auto status = buildSystemStatus();
+#ifdef CARDSNX_LITE
+    // Lite: vi gets a moment after the game lost the screen before the menu makes its layer
+    // over it (300 ms: SwitchU's tested value, kept by sLaunch for its HOME freezes).
+    if (status.app_running) svcSleepThread(300'000'000ULL);
+#endif
     switchu::FileLog::log(
         "[%s] HOME foreground acquired; launching menu mode=%u status.running=%d suspended=0x%016lX",
         source, static_cast<u32>(mode), status.app_running ? 1 : 0, status.suspended_app_id);
@@ -1126,6 +1131,12 @@ static void startSleepSequence(const char* source) {
     switchu::FileLog::log("[power] sleep requested source=%s", source);
     noteSleep('S');
     pushNotification(smi::MenuMessage::SleepSequence);
+#ifdef CARDSNX_LITE
+    // Lite: the menu stops presenting before vi and nvservices power down. A menu still drawing
+    // through the sleep left vi broken on wake (sLaunch issue #13), and the next menu made over
+    // homebrew then froze the console (daemon.log 2026-12-10: about half the full sleeps).
+    if (daemon::menu_la::isActive() && !g_menuInBackground) svcSleepThread(150'000'000ULL);
+#endif
     if (lock_screen::enabled())
         appletInvalidateTransitionLayer();
 
@@ -1578,12 +1589,7 @@ static void finishSleepSequence() {
     }
     if (target == lock_screen::WakeTarget::ExistingMenu) {
         pushNotification(smi::MenuMessage::WakeUp);
-#ifndef CARDSNX_LITE
-        // Lite: not asked for. The menu on screen before the sleep is on screen after it; asking
-        // for the foreground that was already this applet's went with HOME over homebrew freezing
-        // the console about half the time after a full sleep (daemon.log 2026-12-10).
-        appletRequestToGetForeground();
-#endif
+        appletRequestToGetForeground(); // (as qlaunch and sLaunch do on waking with the menu up)
         return;
     }
     if (target == lock_screen::WakeTarget::Application) {
