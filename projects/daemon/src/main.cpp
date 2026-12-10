@@ -304,7 +304,9 @@ static bool g_menuInBackground = false;
 // is started hidden a few seconds later; HOME then only shows it.
 static uint64_t g_hiddenMenuAt = 0;        // when to start it (0: not wanted)
 static uint64_t g_hiddenMenuStartedAt = 0; // it was just started (watching it doesn't take the focus)
-static bool g_hiddenMenuDisabled = false;  // it took the focus once: not again until restart
+// Lite: off. Creating the menu hidden behind homebrew failed every time on the console
+// (CreateLibApplet 0xEA01 after 250 ms, daemon.log 2026-12-09..10): HOME starts it instead.
+static bool g_hiddenMenuDisabled = true;
 static bool g_hiddenMenuReadySaid = false;
 
 static uint8_t g_lastBatteryPercent = 0xFF;
@@ -1124,8 +1126,13 @@ static void startSleepSequence(const char* source) {
     switchu::FileLog::log("[power] sleep requested source=%s", source);
     noteSleep('S');
     pushNotification(smi::MenuMessage::SleepSequence);
+#ifndef CARDSNX_LITE
+    // Lite: not any more. In daemon.log (2026-12-08..10), HOME over homebrew froze the console in
+    // 10 of 11 tries when the console had slept since the menu started, and in 4 of ~70 otherwise.
+    // The lock screen is drawn into the menu's last frames before the sleep, so waking shows it anyway.
     if (lock_screen::enabled())
         appletInvalidateTransitionLayer();
+#endif
 
     const Result rc = diag::end("POWER", "Sleep request END", appletStartSleepSequence(true));
     switchu::FileLog::log("[power] StartSleepSequence rc=0x%X", rc);
@@ -1542,8 +1549,10 @@ static void finishSleepSequence() {
         return;
     }
 
+#ifndef CARDSNX_LITE
     if (lockEnabled)
         appletInvalidateTransitionLayer();
+#endif
     if (g_menuInBackground && daemon::menu_la::isActive()) {
         // Lite: the menu is behind the game. With the lock screen, it comes back locked;
         // without, the game simply carries on.
