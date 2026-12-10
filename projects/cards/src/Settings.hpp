@@ -125,9 +125,16 @@ struct Settings {
 
     void load() {
         try {
-            std::ifstream in(kPath);
-            if (!in) return;
-            const auto j = nlohmann::json::parse(in);
+            // The file, else the copy kept by the last save, else the save that a forced restart
+            // cut short (Lite: forced restarts lost every setting).
+            nlohmann::json j;
+            for (const std::string p : {std::string(kPath), std::string(kPath) + ".bak", std::string(kPath) + ".part"}) {
+                std::ifstream in(p);
+                if (!in) continue;
+                j = nlohmann::json::parse(in, nullptr, false);
+                if (j.is_object()) break;
+            }
+            if (!j.is_object()) return;
             music = j.value("music", music);
             musicVolume = j.value("musicVolume", musicVolume);
             shuffle = j.value("shuffle", shuffle);

@@ -935,8 +935,15 @@ void writerLoop() {
             ok = static_cast<bool>(out);
         }
         if (ok) {
-            std::filesystem::remove(path, ec);
+            // The old file stays as .bak until the new one has its name, and the SD card's
+            // directory is committed: a forced restart in between lost settings.json before.
+            const std::string bak = path + ".bak";
+            std::filesystem::remove(bak, ec);
+            std::filesystem::rename(path, bak, ec);
             std::filesystem::rename(tmp, path, ec);
+#ifdef __SWITCH__
+            fsdevCommitDevice("sdmc");
+#endif
         }
         lk.lock();
         g_writing = false;
