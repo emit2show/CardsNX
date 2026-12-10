@@ -1126,13 +1126,8 @@ static void startSleepSequence(const char* source) {
     switchu::FileLog::log("[power] sleep requested source=%s", source);
     noteSleep('S');
     pushNotification(smi::MenuMessage::SleepSequence);
-#ifndef CARDSNX_LITE
-    // Lite: not any more. In daemon.log (2026-12-08..10), HOME over homebrew froze the console in
-    // 10 of 11 tries when the console had slept since the menu started, and in 4 of ~70 otherwise.
-    // The lock screen is drawn into the menu's last frames before the sleep, so waking shows it anyway.
     if (lock_screen::enabled())
         appletInvalidateTransitionLayer();
-#endif
 
     const Result rc = diag::end("POWER", "Sleep request END", appletStartSleepSequence(true));
     switchu::FileLog::log("[power] StartSleepSequence rc=0x%X", rc);
@@ -1549,10 +1544,8 @@ static void finishSleepSequence() {
         return;
     }
 
-#ifndef CARDSNX_LITE
     if (lockEnabled)
         appletInvalidateTransitionLayer();
-#endif
     if (g_menuInBackground && daemon::menu_la::isActive()) {
         // Lite: the menu is behind the game. With the lock screen, it comes back locked;
         // without, the game simply carries on.
@@ -1585,7 +1578,12 @@ static void finishSleepSequence() {
     }
     if (target == lock_screen::WakeTarget::ExistingMenu) {
         pushNotification(smi::MenuMessage::WakeUp);
+#ifndef CARDSNX_LITE
+        // Lite: not asked for. The menu on screen before the sleep is on screen after it; asking
+        // for the foreground that was already this applet's went with HOME over homebrew freezing
+        // the console about half the time after a full sleep (daemon.log 2026-12-10).
         appletRequestToGetForeground();
+#endif
         return;
     }
     if (target == lock_screen::WakeTarget::Application) {

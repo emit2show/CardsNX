@@ -204,7 +204,14 @@ Result runLibraryApplet(const LibraryAppletRequest& request,
                                  request.outputTransferSize);
     }
 
+#ifdef CARDSNX_LITE
+    // Lite: no request for the foreground here. AM gives it back to this applet when its library
+    // applet closes; asking again while it was ours went with HOME over homebrew freezing the
+    // console later (daemon.log 2026-12-10, after the Controllers screen).
+    const Result foregroundRc = 0;
+#else
     const Result foregroundRc = appletRequestToGetForeground();
+#endif
     switchu::FileLog::log(
         "[applet] %s closed reason=%d rc=0x%X module=%u desc=%u restore_fg=0x%X",
         request.name, static_cast<int>(exitReason), rc,
