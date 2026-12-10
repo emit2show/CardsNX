@@ -212,6 +212,7 @@ void writeSgdbNames() { // (under g_sgdbNamesMu)
     }
 }
 } // namespace
+} // namespace (the anonymous one this sits in: these three are cards::, as Library.hpp has them)
 
 void rememberSgdbGame(std::uint64_t id, long long sgdbId, const std::string& name) {
     if (sgdbId <= 0) return;
@@ -238,6 +239,8 @@ void forgetSgdbGame(std::uint64_t id) {
     readSgdbNames();
     if (g_sgdbNames.erase(id)) writeSgdbNames();
 }
+
+namespace {
 
 // The game on SteamGridDB, found once per name (pictures ask several times).
 // The one named as asked (case, accents, punctuation aside), else its first
