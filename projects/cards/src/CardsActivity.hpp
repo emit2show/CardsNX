@@ -351,6 +351,7 @@ private:
     // Settings > Look > Lock screen: the time and date when the console wakes.
     bool m_tv1080 = false; // Settings > Look > TV resolution (config/CardsNX/resolution.txt)
     bool m_locked = false, m_lockFonts = false;
+    bool m_lockHomePress = false; // Lite: HOME on the lock screen, counted like any other button
     float m_lockIn = 0.f, m_unlockT = -1.f; // opening it: 0 -> 1, then it's gone
     // Lite: the lock opens with the same button three times, as the Switch's own HOME does.
     int m_unlockButton = -1, m_unlockPresses = 0;

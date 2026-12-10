@@ -4104,7 +4104,8 @@ bool CardsActivity::updateLock(float dt) {
 #ifdef CARDSNX_LITE
     // The same button three times (a touch counts as its own "button"), each within a second of
     // the last: a press in a bag or a pocket doesn't open it.
-    int which = in.touchUp() ? 100 : -1;
+    int which = m_lockHomePress ? 200 : in.touchUp() ? 100 : -1;
+    m_lockHomePress = false;
     {
         int index = 0;
         for (B b : {B::A, B::B, B::X, B::Y, B::L, B::R, B::ZL, B::ZR, B::Plus, B::Minus, B::DUp, B::DDown, B::DLeft, B::DRight}) {
@@ -4659,7 +4660,11 @@ void CardsActivity::handleHome() {
         }
         if (m_pwSet) return;
 #endif
+#ifdef CARDSNX_LITE
+        if (m_unlockT < 0.f) m_lockHomePress = true; // (three HOMEs open it, as three A's do)
+#else
         if (m_unlockT < 0.f) beginUnlock();
+#endif
         return;
     }
     if (m_leaving) return;
