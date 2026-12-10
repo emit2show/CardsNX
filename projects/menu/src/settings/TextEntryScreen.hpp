@@ -97,6 +97,7 @@ private:
     void pressKey(const Key& key);
     void appendText(const std::string& utf8);
     void backspace();
+    void moveCursor(int delta); // LB / RB: where the next letter goes
     void beginBackspaceHold();
     void updateBackspaceHold(float dt, bool held);
     void announceSelection();
@@ -116,6 +117,7 @@ private:
 
     Request m_request;
     std::string m_text;
+    std::size_t m_cursor = 0; // bytes into m_text, on a character boundary
     bool m_shift = false;
     bool m_shiftLock = false;
     int m_page = 0;          // 0 letters, 1 symbols and accented vowels

@@ -179,6 +179,66 @@ std::string percentEncode(const std::string& s) {
 
 std::string nameKey(const std::string& name);
 
+// + > Pictures > Search's choice, per game: sdmc:/config/CardsNX/sgdb_names.txt, "<id hex> <sgdb id> <name>".
+namespace {
+constexpr const char* kSgdbNames = "sdmc:/config/CardsNX/sgdb_names.txt";
+std::mutex g_sgdbNamesMu;
+bool g_sgdbNamesRead = false;
+std::map<std::uint64_t, std::pair<long long, std::string>> g_sgdbNames;
+void readSgdbNames() { // (under g_sgdbNamesMu)
+    if (g_sgdbNamesRead) return;
+    g_sgdbNamesRead = true;
+    std::ifstream in(kSgdbNames);
+    std::string line;
+    while (std::getline(in, line)) {
+        std::istringstream ss(line);
+        std::string hex;
+        long long sgdb = 0;
+        if (!(ss >> hex >> sgdb) || sgdb <= 0) continue;
+        std::string name;
+        std::getline(ss, name);
+        if (!name.empty() && name[0] == ' ') name.erase(0, 1);
+        g_sgdbNames[std::strtoull(hex.c_str(), nullptr, 16)] = {sgdb, name};
+    }
+}
+void writeSgdbNames() { // (under g_sgdbNamesMu)
+    std::error_code ec;
+    std::filesystem::create_directories("sdmc:/config/CardsNX", ec);
+    std::ofstream out(kSgdbNames, std::ios::trunc);
+    for (const auto& [id, v] : g_sgdbNames) {
+        char hex[20];
+        std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(id));
+        out << hex << ' ' << v.first << ' ' << v.second << '\n';
+    }
+}
+} // namespace
+
+void rememberSgdbGame(std::uint64_t id, long long sgdbId, const std::string& name) {
+    if (sgdbId <= 0) return;
+    std::lock_guard<std::mutex> lk(g_sgdbNamesMu);
+    readSgdbNames();
+    std::string clean = name;
+    for (char& ch : clean)
+        if (ch == '\n' || ch == '\r') ch = ' ';
+    g_sgdbNames[id] = {sgdbId, clean};
+    writeSgdbNames();
+}
+
+long long rememberedSgdbGame(std::uint64_t id, std::string* name) {
+    std::lock_guard<std::mutex> lk(g_sgdbNamesMu);
+    readSgdbNames();
+    const auto it = g_sgdbNames.find(id);
+    if (it == g_sgdbNames.end()) return 0;
+    if (name) *name = it->second.second;
+    return it->second.first;
+}
+
+void forgetSgdbGame(std::uint64_t id) {
+    std::lock_guard<std::mutex> lk(g_sgdbNamesMu);
+    readSgdbNames();
+    if (g_sgdbNames.erase(id)) writeSgdbNames();
+}
+
 // The game on SteamGridDB, found once per name (pictures ask several times).
 // The one named as asked (case, accents, punctuation aside), else its first
 // hit: the first alone was another game's for some titles.
@@ -273,7 +333,8 @@ bool clearEdges(const unsigned char* px, int w, int h) {
 std::string steamGridDbPicture(const Game& game, const std::string& key, const char* kind, const std::string& query,
                                bool clear = false, bool* answered = nullptr, size_t tries = 6) {
     std::string body;
-    for (const auto& [url, thumb] : steamGridDbAssets(steamGridDbGame(game.name, key), key, kind, query, tries, answered)) {
+    const long long kept = rememberedSgdbGame(game.id); // (the one picked by name in + > Pictures > Search)
+    for (const auto& [url, thumb] : steamGridDbAssets(kept > 0 ? kept : steamGridDbGame(game.name, key), key, kind, query, tries, answered)) {
         if (url.empty() || get(url, body) != 200 || !isPicture(body)) continue;
         int w = 0, h = 0, ch = 0;
         stbi_uc* px = decodePicture(reinterpret_cast<const stbi_uc*>(body.data()), static_cast<int>(body.size()), w, h);
@@ -1659,6 +1720,7 @@ static std::vector<long long> pickerGames(const Game& game, const std::string& k
     if (!query.empty() && query[0] == '#') return {std::atoll(query.c_str() + 1)}; // one of the Search's games
     if (!query.empty()) return steamGridDbSearch(query, key, 3);
     std::vector<long long> ids;
+    if (const long long kept = rememberedSgdbGame(game.id); kept > 0) ids.push_back(kept); // picked before: first
     for (const Game& g : searchNames(game)) ids.push_back(steamGridDbGame(g.name, key));
     return ids;
 }
@@ -1768,11 +1830,11 @@ std::vector<TitleChoice> heroChoices(const Game& game, const std::string& key, s
     return out;
 }
 
-std::vector<TitleChoice> myPictures(size_t max) {
+std::vector<TitleChoice> myPictures(size_t max, const char* dir) {
     std::error_code ec;
-    std::filesystem::create_directories(kMyPictures, ec); // (so it's there to be found)
+    std::filesystem::create_directories(dir, ec); // (so it's there to be found)
     std::vector<std::string> files;
-    for (const auto& e : std::filesystem::directory_iterator(kMyPictures, ec)) {
+    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
         std::string ext = e.path().extension().string();
         for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         if (ext == ".jpg" || ext == ".jpeg" || ext == ".png") files.push_back(e.path().string());
@@ -2132,6 +2194,8 @@ QuickStatus readQuickStatus() {
     if (R_SUCCEEDED(lblInitialize())) {
         float level = 0.f;
         if (R_SUCCEEDED(lblGetCurrentBrightnessSetting(&level))) q.brightness = std::clamp(level, 0.f, 1.f);
+        bool autoOn = false;
+        if (R_SUCCEEDED(lblIsAutoBrightnessControlEnabled(&autoOn))) q.autoBrightness = autoOn;
         lblExit();
     }
     u32 charge = 0;

@@ -210,6 +210,11 @@ void forgetArt(std::uint64_t id); // the next ask downloads them again
 void allowPictureDownload(std::uint64_t id);
 bool pictureDownloadAllowed(std::uint64_t id);
 void setPicturesOffline(bool offline); // this thread's picture fetches: no internet
+// The SteamGridDB game picked by name in + > Pictures > Search, kept per game: its other pictures
+// (covers, backgrounds, title pictures) come from that one too. 0: none kept.
+void rememberSgdbGame(std::uint64_t id, long long sgdbId, const std::string& name);
+long long rememberedSgdbGame(std::uint64_t id, std::string* name = nullptr);
+void forgetSgdbGame(std::uint64_t id);
 #endif
 // Covers and backgrounds as they're shown (opened and shrunk), kept compressed in cards/shown/:
 // read as they are next time. Opening and shrinking a cover took 0.1 to 1 s at every
@@ -250,7 +255,9 @@ bool chooseTitleArt(const Game& game, const TitleChoice* choice);
 // Your own pictures: JPG or PNG files put in this folder (up to about 2000 x 2000), first
 // in the card, background and title pictures' choosers.
 inline constexpr const char* kMyPictures = "sdmc:/config/CardsNX/my-pictures";
-std::vector<TitleChoice> myPictures(size_t max);
+std::vector<TitleChoice> myPictures(size_t max, const char* dir = kMyPictures);
+// Lite: + > Pictures > Import: pictures you put here, used as a cover, background or title picture.
+inline constexpr const char* kImportPictures = "sdmc:/config/CardsNX/Import";
 // + > Card picture: SteamGridDB's covers (600x900) for the game to choose from.
 std::vector<TitleChoice> coverChoices(const Game& game, const std::string& key, size_t max = 15,
                                       const std::string& query = {});
@@ -299,6 +306,7 @@ bool openSystem(const std::string& action, AccountUidLike uid, std::string& erro
 struct QuickStatus {
     bool wifi = true, airplane = false, charging = false, bluetooth = true;
     float brightness = -1.f; // 0..1, -1 = not known
+    bool autoBrightness = false;
     int battery = -1;        // %
     int temperature = -1;    // the chip, degrees C
 };

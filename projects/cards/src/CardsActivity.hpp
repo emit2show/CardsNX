@@ -83,6 +83,11 @@ private:
     // Grid view (the panel's grid button): the page's cards all at once, the pages as tabs (L / R).
     // Its choice is the page's own (the shelf follows it, and its covers come as they do there).
     bool m_gridOpen = false;
+    // Lite: the grid by touch. A drag scrolls it (and the chosen card doesn't pull it back until
+    // the buttons move again); a tap chooses, a tap on the chosen one opens it.
+    bool m_gridDragging = false, m_gridTouchScroll = false;
+    float m_gridDragScroll = 0.f;
+    bool gridTouch();
     float m_gridIn = 0.f, m_gridScroll = 0.f;
     int m_gridPos = 0;     // the tile chosen
     int m_gridFolder = -1; // the folder open (m_settings.folders), -1: the page
@@ -252,7 +257,9 @@ private:
     // out downloads and update checks — the daemon closes a menu that takes
     // too long, and the hand-off froze behind the wait.
     std::atomic<bool> m_jobsStop{false};
-    void saveAllPictures(bool quiet = false);
+    void saveAllPictures(bool quiet = false, bool missingOnly = false);
+    bool m_saveAllMissing = false; // Lite: only the games with no pictures yet (Task::Pictures shows it)
+    std::vector<std::uint64_t> m_saveAllIds;
     bool m_saveAllQuiet = false, m_autoSaveAsked = false;
     std::atomic<int> m_saveAllGot{0};
     std::future<bool> m_getJob;
@@ -348,6 +355,7 @@ private:
     // Lite: the lock opens with the same button three times, as the Switch's own HOME does.
     int m_unlockButton = -1, m_unlockPresses = 0;
     float m_unlockPressAt = -10.f;
+    float m_unlockResetT = 0.f; // (a different button: the marks shake and start again)
     float m_lockIdle = 0.f;                 // locked and ignored for this long
     bool m_musicPausedForLock = false;      // the lock screen paused the music
     bool m_switubePausedForLock = false;
@@ -547,6 +555,9 @@ private:
     void drawIntro(nxui::Renderer& r);
     std::vector<std::uint64_t> m_scanBefore; // what HOME showed before it
     std::string m_pickQuery; // the Search's text ("" = the game's own name)
+    bool m_pickImport = false; // Lite: the Import folder's pictures, then "use it as..."
+    void openImportPicker(const Game& g);
+    void savePick(const Game& g, TitleChoice c, bool cover, bool hero);
     int m_pickWall = 0;      // 1 Background, 2 the lock screen's picture, 3 the Album, 4 several to shuffle (else the game's pictures)
     std::string m_pickLabel; // the Search's game it shows (its query is "#id")
     std::future<std::vector<std::pair<long long, std::string>>> m_searchJob; // the Search's games
@@ -860,9 +871,14 @@ private:
     std::atomic<int> m_sdTestPct{0};
     std::string m_sdTestResult;
     void drawMessage(nxui::Renderer& r);
+    // Lite: the sort just chosen, in the middle of the screen for a moment.
+    std::string m_sortPopup;
+    float m_sortPopupFor = 0.f;
+    void showSortPopup();
+    void drawSortPopup(nxui::Renderer& r);
     // A whole panel over Settings for a job that takes a while: updating, USB file
     // transfer, the SD card test, pairing a controller.
-    enum class Task { None, Update, Mtp, SdTest, Pairing };
+    enum class Task { None, Update, Mtp, SdTest, Pairing, Pictures };
     struct TaskView {
         std::string title, status, detail, button; // button: what A does ("" = nothing)
         const char* icon = "gear";
@@ -910,6 +926,9 @@ private:
 
     // Popups: a list (menu, power, music, users, a game's options), or the notifications.
     std::string m_menuTitle;
+    // Lite: "Close the open game?": its picture beside the title, the title in red.
+    std::uint64_t m_menuIconId = 0;
+    bool m_menuTitleRed = false;
     std::vector<MenuItem> m_menu;
     int m_menuSel = 0;
     bool m_notifOpen = false;

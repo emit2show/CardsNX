@@ -1256,6 +1256,33 @@ static void scheduleHiddenMenu(const char* why) {
     switchu::FileLog::log("[hidden] menu wanted behind homebrew in 8 s (%s)", why);
 }
 
+// Lite: low battery, said over a game too (an Ultrahand notification): at 15% and at 5%, once each
+// until it charges or goes back above 20%. Looked at every 30 s.
+static void lowBatteryWatch() {
+    static u64 nextAt = 0;
+    static int warned = 100; // the last level said (100: none)
+    const u64 now = armGetSystemTick();
+    if (now < nextAt) return;
+    nextAt = now + armNsToTicks(30'000'000'000ULL);
+    uint8_t percent = 100;
+    PsmChargerType charger = PsmChargerType_Unconnected;
+    if (!queryBatteryStatus(percent, charger)) return;
+    if (charger != PsmChargerType_Unconnected || percent > 20) {
+        warned = 100;
+        return;
+    }
+    char text[64];
+    if (percent <= 5 && warned > 5) {
+        warned = 5;
+        std::snprintf(text, sizeof text, "%u%% - liga o carregador já", static_cast<unsigned>(percent));
+        liteNotify("Bateria muito fraca", text);
+    } else if (percent <= 15 && warned > 15) {
+        warned = 15;
+        std::snprintf(text, sizeof text, "%u%% restantes", static_cast<unsigned>(percent));
+        liteNotify("Bateria fraca", text);
+    }
+}
+
 static void tryHiddenMenu() {
     if (g_hiddenMenuStartedAt) { // watching the hidden menu's first seconds
         const uint64_t ms = armTicksToNs(armGetSystemTick() - g_hiddenMenuStartedAt) / 1'000'000ULL;
@@ -3114,7 +3141,9 @@ static void mainLoop() {
     if (menuExitExpected()) {
         if (g_menuExitExpectedAt == 0)
             g_menuExitExpectedAt = armGetSystemTick();
-        else if (armTicksToNs(armGetSystemTick() - g_menuExitExpectedAt) > 5'000'000'000ULL) {
+        else if (armTicksToNs(armGetSystemTick() - g_menuExitExpectedAt) > 10'000'000'000ULL) {
+            // (Lite: 10 s, not 5: closing it by force while it still writes or uses the GPU
+            // was worse than waiting a little longer for it.)
             forceMenuGone("watchdog");
             didWork = true;
         }
@@ -3124,6 +3153,7 @@ static void mainLoop() {
 
     const bool consumedAction = consumeOneAction();
     didWork |= consumedAction;
+    lowBatteryWatch();
     tryHiddenMenu();
 
     if (daemon::app::checkFinished()) {

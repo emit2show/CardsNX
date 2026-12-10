@@ -210,6 +210,7 @@ void TextEntryScreen::show(const Request& request) {
         std::fill(m_text.begin(), m_text.end(), '\0');
     m_request = request;
     m_text = request.initial;
+    m_cursor = m_text.size();
     m_active = true;
     m_animatingOut = false;
     m_accepted = false;
@@ -272,8 +273,11 @@ void TextEntryScreen::setupActions() {
         shiftKey.span = 1;
         pressKey(shiftKey);
     });
-    addAction(static_cast<std::uint64_t>(nxui::Button::L), [this]() { togglePage(); });
-    addAction(static_cast<std::uint64_t>(nxui::Button::R), [this]() { togglePage(); });
+    // ZL / ZR: the symbols (and back); L / R: the cursor, left and right.
+    addAction(static_cast<std::uint64_t>(nxui::Button::ZL), [this]() { togglePage(); });
+    addAction(static_cast<std::uint64_t>(nxui::Button::ZR), [this]() { togglePage(); });
+    addAction(static_cast<std::uint64_t>(nxui::Button::L), [this]() { moveCursor(-1); });
+    addAction(static_cast<std::uint64_t>(nxui::Button::R), [this]() { moveCursor(1); });
     addAction(static_cast<std::uint64_t>(nxui::Button::Plus), [this]() { hide(true); });
 }
 
@@ -424,20 +428,40 @@ void TextEntryScreen::appendText(const std::string& utf8) {
                                                         "Maximum length reached"));
         return;
     }
-    m_text += utf8;
+    m_cursor = std::min(m_cursor, m_text.size());
+    m_text.insert(m_cursor, utf8);
+    m_cursor += utf8.size();
     m_caretTime = 0.f;
     if (m_keySfxCb) m_keySfxCb();
 }
 
 void TextEntryScreen::backspace() {
-    if (!m_active || m_animatingOut || m_text.empty())
+    m_cursor = std::min(m_cursor, m_text.size());
+    if (!m_active || m_animatingOut || m_text.empty() || m_cursor == 0)
         return;
-    std::size_t cut = m_text.size() - 1;
+    std::size_t cut = m_cursor - 1;
     while (cut > 0 && (static_cast<unsigned char>(m_text[cut]) & 0xC0u) == 0x80u)
         --cut;
-    m_text.erase(cut);
+    m_text.erase(cut, m_cursor - cut);
+    m_cursor = cut;
     m_caretTime = 0.f;
     if (m_keySfxCb) m_keySfxCb();
+}
+
+void TextEntryScreen::moveCursor(int delta) {
+    if (!m_active || m_animatingOut) return;
+    m_cursor = std::min(m_cursor, m_text.size());
+    if (delta < 0 && m_cursor > 0) {
+        --m_cursor;
+        while (m_cursor > 0 && (static_cast<unsigned char>(m_text[m_cursor]) & 0xC0u) == 0x80u) --m_cursor;
+    } else if (delta > 0 && m_cursor < m_text.size()) {
+        ++m_cursor;
+        while (m_cursor < m_text.size() && (static_cast<unsigned char>(m_text[m_cursor]) & 0xC0u) == 0x80u) ++m_cursor;
+    } else {
+        return;
+    }
+    m_caretTime = 0.f;
+    if (m_navigateSfxCb) m_navigateSfxCb();
 }
 
 void TextEntryScreen::beginBackspaceHold() {
@@ -680,7 +704,16 @@ void TextEntryScreen::onContentRender(nxui::Renderer& ren) {
         ren.popClipRect();
     }
     if (std::fmod(m_caretTime, 1.0f) < 0.55f) {
-        const float caretX = std::min(textX + measured.x * fieldScale + 2.f,
+        // The text before the cursor (masked the same way for a password).
+        const std::size_t at = std::min(m_cursor, m_text.size());
+        std::string before = m_text.substr(0, at);
+        if (m_request.password) {
+            std::string masked;
+            for (int i = 0, n = countCodepoints(before); i < n; ++i) masked += "\u2022";
+            before = masked;
+        }
+        const float beforeW = before.empty() ? 0.f : m_font->measure(before).x;
+        const float caretX = std::min(textX + beforeW * fieldScale + 2.f,
                                       field.right() - counterWidth - 30.f);
         ren.drawRect({caretX, field.y + 12.f, 2.f, field.height - 24.f},
                      m_theme->cursorNormal.withAlpha(0.92f * alpha));
@@ -724,7 +757,7 @@ void TextEntryScreen::onContentRender(nxui::Renderer& ren) {
     const float hintY = board.bottom() + 8.f;
     if (hintY + 20.f < panel.bottom() - 8.f) {
         const std::string hint = i18n.tr("text_entry.hint",
-            "A type · X erase · Y shift · L/R symbols · + OK · B cancel");
+            "A type · X erase · Y shift · ZL/ZR symbols · L/R cursor · + OK · B cancel");
         const nxui::Vec2 hintSize = m_smallFont->measure(hint);
         const float hintScale = 0.60f;
         ren.drawText(hint,

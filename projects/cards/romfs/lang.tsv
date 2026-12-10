@@ -855,3 +855,29 @@ Discord is off in CardsNX Lite.		O Discord está desligado no CardsNX Lite.
 Achievements are off in CardsNX Lite.		As conquistas estão desligadas no CardsNX Lite.						
 News is off in CardsNX Lite.		As notícias estão desligadas no CardsNX Lite.						
 Close the game to play videos.		Fecha o jogo para veres vídeos.						
+Auto-brightness is on.	Brillo automático activado.	Brilho automático ligado.						
+Auto-brightness is off.	Brillo automático desactivado.	Brilho automático desligado.						
+Auto	Auto	Auto						
+A: Auto	A: Auto	A: Auto						
+Y: Networks	Y: Redes	Y: Redes						
+Y: Devices	Y: Dispositivos	Y: Dispositivos						
+Close and start {game}	Cerrar e iniciar {game}	Fechar e iniciar {game}						
+Download missing pictures	Descargar imágenes que faltan	Descarregar imagens em falta						
+Only the games with no pictures yet, with a progress bar	Solo los juegos sin imágenes, con barra de progreso	Só os jogos que ainda não têm imagens, com barra de progresso						
+Every game has its pictures already.	Todos los juegos ya tienen imágenes.	Todos os jogos já têm imagens.						
+Pictures for {n} of {total} games.	Imágenes para {n} de {total} juegos.	Imagens para {n} de {total} jogos.						
+{n} of {total} games	{n} de {total} juegos	{n} de {total} jogos						
+Covers, backgrounds and title pictures, for the games that had none.	Portadas, fondos e imágenes de título, para los juegos que no tenían.	Capas, fundos e imagens de título, para os jogos que não tinham.						
+Pictures for {n} of {total} games	Imágenes para {n} de {total} juegos	Imagens para {n} de {total} jogos						
+Stopped.	Detenido.	Parado.						
+Done. The rest have none on SteamGridDB: pick one in + > Pictures.	Listo. El resto no tiene en SteamGridDB: elige una en + > Imágenes.	Concluído. Os restantes não têm no SteamGridDB: escolhe uma em + > Imagens.						
+Import from the SD card	Importar de la tarjeta SD	Importar do cartão SD						
+Forget the SteamGridDB name: {name}	Olvidar el nombre de SteamGridDB: {name}	Esquecer o nome do SteamGridDB: {name}						
+Its pictures are looked up by its own name again.	Sus imágenes se buscan otra vez por su propio nombre.	As imagens voltam a ser procuradas pelo nome do jogo.						
+Cover	Portada	Capa						
+Icon (title picture)	Icono (imagen de título)	Ícone (imagem de título)						
+Use this picture as	Usar esta imagen como	Usar esta imagem como						
+Import a picture	Importar una imagen	Importar uma imagem						
+Put .jpg or .png pictures in sdmc:/config/CardsNX/Import.	Pon imágenes .jpg o .png en sdmc:/config/CardsNX/Import.	Coloca imagens .jpg ou .png em sdmc:/config/CardsNX/Import.						
+Hidden apps	Apps ocultas	Apps ocultas						
+Hidden with + > Hide this card: nothing was deleted. A brings one back	Ocultas con + > Ocultar esta tarjeta: no se borró nada. A la devuelve	Ocultas com + > Ocultar este cartão: nada foi apagado. A volta a mostrar						
